@@ -90,7 +90,8 @@ Operador's remisiones queue (Troqueles.jsx › tab "Remisiones", the pre-generat
   — Historial › Remisiones (PDF / Devolver) is untouched by this — it stays a plain log of already-generated remisiones, no discard action there
 
 Remisiones are never deleted, only voided (estado `anulada`) — the REM- consecutive must never lose a number
-  — REM- number is taken only when issued (asignar_numero); the automatic draft created at OP 100% has none
+  — REM- number is taken only together with its PDF (views._render_pdf_numerado: number + render in one transaction, a failed PDF gives the number back); the automatic draft created at OP 100% has none, and "Generar remisión" (consolidar_remision_operador) doesn't number either — front api.js generarRemisionConPdf does generate → PDF, and hands the remisión back to the queue if the PDF fails
+  — A remisión without number is never listed: not in Remisiones, Facturación nor the Operador's Historial
   — views._retirar_remision is the single path: numbered → Remision.anular (keeps number/items/client, sets orden=None + orden_anulada so the OP can get a new remission); never-issued draft → discarded (no number to lose). DELETE /api/remisiones/{id}/ behaves like POST .../anular/ (body {motivo})
   — Merging keeps an issued source's number (estado consolidada); Admin sees voided ones in Remisiones › Anuladas
   — Facturación › Pendientes lists only issued remisiones, newest number first; the UI sorts by any column

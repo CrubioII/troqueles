@@ -13,7 +13,7 @@ import {
   getOrdenesTodas, deleteOrden, getFormatosCuchillas, getFormatosCuchillasPagina, getOrdenesPendientes,
   getOrdenProduccion, getTroquelModelo,
   updateFormatoCuchillas, cancelarEnvioFormato,
-  getRemisionablesOperador, descartarRemisionableOperador, consolidarRemisionOperador, pdfRemisionOperadorConsolidada,
+  getRemisionablesOperador, descartarRemisionableOperador, generarRemisionConPdf, pdfRemisionOperadorConsolidada,
   getRemisionesGeneradasOperadorPagina, devolverRemisionOperador,
   getRemisionesSolicitadas, setTroquelClientePrioridades,
   getClientes, editarCamposOrden,
@@ -787,20 +787,16 @@ function OperadorTroqueles() {
     setGenOk(null)
     setGenSinPdf(null)
     try {
-      const { remision_id, remision_numero } = await consolidarRemisionOperador(selRem)
-      // From here on the remisión exists and its OPs are out of the queue
-      // (they live in Historial › Remisiones): a failed download must not
-      // look like a failed generation.
+      // The REM- number exists only once the PDF does: if the PDF fails the
+      // remisión goes back to the queue and this throws.
+      const { numero, blob, filename } = await generarRemisionConPdf(selRem)
       setSelRem([]); setSelCliente(null); setAvisoCliente(null)
       setConfirmGen(false)
-      setGenOk(remision_numero)
+      setGenOk(numero)
       loadRemisionables()
-      try {
-        await descargarPdfRemision(remision_id)
-      } catch (e) {
-        setGenSinPdf(e?.message || 'error de descarga')
-      }
+      saveBlob(blob, filename)
     } catch (e) {
+      loadRemisionables()
       setGenError(e.message || 'No se pudo generar la remisión')
     } finally {
       setGenBusy(false)

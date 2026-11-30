@@ -10,7 +10,7 @@ import {
   getOrden, getPapeles, createOrden, updateOrden,
   getNextNumeroOrden, updateCliente,
   pdfOpAdmin, pdfOpProduccion,
-  consolidarRemisionOperador, pdfRemisionOperadorConsolidada,
+  generarRemisionConPdf, pdfRemisionOperadorConsolidada,
 } from '../api'
 import { crearClienteConGuard } from '../lib/clienteDedup'
 import { useAuth } from '../context/AuthContext'
@@ -246,13 +246,15 @@ export default function OrdenEdit() {
         orderId = await save()
         markPristine()
       }
-      let remissionId = d.remisionId
       if (!d.remisionGenerada) {
-        const generated = await consolidarRemisionOperador([orderId])
-        remissionId = generated.remision_id
-        setData(prev => ({ ...prev, remisionId: remissionId, remisionGenerada: true }))
+        // Number and PDF are one step: on failure the remisión goes back
+        // and this throws (see generarRemisionConPdf).
+        const generated = await generarRemisionConPdf([orderId])
+        setData(prev => ({ ...prev, remisionId: generated.remisionId, remisionGenerada: true }))
+        saveBlob(generated.blob, generated.filename)
+        return
       }
-      const response = await pdfRemisionOperadorConsolidada(remissionId)
+      const response = await pdfRemisionOperadorConsolidada(d.remisionId)
       if (!response.ok) {
         const body = await response.json().catch(() => null)
         throw new Error(body?.error || `HTTP ${response.status}`)

@@ -55,6 +55,9 @@ class RemisionListConsolidationTests(TestCase):
         second.orden.procesos.create(proceso_id="impresion", active=True)
         second.orden.procesos.create(proceso_id="laminado", active=False)
         _consolidar_remisiones(first, [second])
+        # A draft is not listed anywhere until it is issued.
+        self.assertEqual(self.client.get("/api/remisiones/").data["results"], [])
+        first.asignar_numero()
         row = self.client.get("/api/remisiones/", {"estado": "pendiente"}).data["results"][0]
         self.assertEqual(row["referencias"], ["Consolidation order", "Consolidation order"])
         self.assertEqual((row["num_productos"], row["num_troqueles"], row["num_procesos"]), (2, 2, 3))

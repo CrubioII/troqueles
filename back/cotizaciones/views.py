@@ -889,6 +889,26 @@ def _remision_operador_pdf_ctx(rem, admin=False, con_desperdicio=False):
     return ctx
 
 
+def _render_pdf_numerado(rem, render):
+    """Issue the remission's REM- number and render its PDF as one step.
+
+    A REM- number only exists once its PDF does: `render()` runs inside the
+    same transaction as the numbering, so if it fails the number goes back
+    (rem.numero is restored too) and the next PDF takes it — no gaps, and no
+    numbered remission without a document. Returns (pdf_bytes, None) or
+    (None, 502 Response).
+    """
+    numero_previo = rem.numero
+    try:
+        with transaction.atomic():
+            rem.asignar_numero()
+            return render(), None
+    except Exception as e:
+        traceback.print_exc()
+        rem.numero = numero_previo
+        return None, Response({"error": str(e)}, status=502)
+
+
 def _liquidar_remision(rem, email=None, extra_emails=None):
     """Envía el PDF CLIENTE por correo y marca la remisión liquidada.
 
@@ -910,26 +930,30 @@ def _liquidar_remision(rem, email=None, extra_emails=None):
     if not recipients:
         return {"error": "No hay destinatarios (cliente sin email y CONTADURIA_EMAIL vacío)."}, 400
 
-    rem.asignar_numero()
-    ctx = _remision_pdf_ctx(rem)
+    # Number, PDF and email are one step: if any of them fails the REM-
+    # number is given back (see _render_pdf_numerado).
+    numero_previo = rem.numero
     try:
-        html_pdf = render_to_string("cotizaciones/pdf_remision.html", ctx)
-        pdf_bytes = WeasyprintHTML(string=html_pdf).write_pdf()
-        html_email = render_to_string("cotizaciones/email_remision.html", ctx)
+        with transaction.atomic():
+            rem.asignar_numero()
+            ctx = _remision_pdf_ctx(rem)
+            html_pdf = render_to_string("cotizaciones/pdf_remision.html", ctx)
+            pdf_bytes = WeasyprintHTML(string=html_pdf).write_pdf()
+            html_email = render_to_string("cotizaciones/email_remision.html", ctx)
 
-        msg = EmailMessage(
-            subject=f"Remisión {rem.numero} — Troqueles INK",
-            body=html_email,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=recipients,
-        )
-        msg.content_subtype = "html"
-        msg.attach(f"Remision_{rem.numero}.pdf", pdf_bytes, "application/pdf")
-        sent = msg.send()
-        if not sent:
-            return {"error": "SMTP no confirmó el envío (send() = 0)."}, 502
+            msg = EmailMessage(
+                subject=f"Remisión {rem.numero} — Troqueles INK",
+                body=html_email,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=recipients,
+            )
+            msg.content_subtype = "html"
+            msg.attach(f"Remision_{rem.numero}.pdf", pdf_bytes, "application/pdf")
+            if not msg.send():
+                raise RuntimeError("SMTP no confirmó el envío (send() = 0).")
     except Exception as e:
         traceback.print_exc()
+        rem.numero = numero_previo
         return {"error": str(e)}, 502
 
     now = timezone.now()
@@ -2112,14 +2136,11 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             return error
 
         rem = Remision.objects.filter(orden=op).first() or _crear_remision(op)
-        rem.asignar_numero()
-        ctx = _remision_pdf_ctx(rem)
-        try:
-            html_pdf = render_to_string("cotizaciones/pdf_remision.html", ctx)
-            pdf_bytes = WeasyprintHTML(string=html_pdf).write_pdf()
-        except Exception as e:
-            traceback.print_exc()
-            return Response({"error": str(e)}, status=502)
+        pdf_bytes, error = _render_pdf_numerado(rem, lambda: WeasyprintHTML(
+            string=render_to_string("cotizaciones/pdf_remision.html", _remision_pdf_ctx(rem)),
+        ).write_pdf())
+        if error:
+            return error
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="Remision_{rem.numero}.pdf"'
         return response
@@ -2268,7 +2289,10 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         del troquel.
 
         La remisión queda marcada como generada: sus OPs salen de la cola del
-        Operador y pasan al historial.
+        Operador. Todavía NO tiene número: el REM- lo toma al generar su PDF
+        (`remision_operador_pdf`), y hasta entonces no aparece en ningún
+        listado. Si el PDF falla, el cliente la devuelve a la cola con
+        `devolver_remision_operador`.
         """
         target, error = self._preparar_remision_operador(request)
         if error is not None:
@@ -2279,8 +2303,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         target.generada_en = timezone.now()
         target.generada_por = request.user if request.user.is_authenticated else None
         target.save(update_fields=campos)
-        target.asignar_numero()
-        return Response({"remision_id": target.id, "remision_numero": target.numero})
+        return Response({"remision_id": target.id, "remision_numero": target.numero or ""})
 
     @action(detail=False, methods=["post"], url_path="previsualizar_remision_operador")
     def previsualizar_remision_operador(self, request):
@@ -2403,14 +2426,11 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         if rem is None:
             return Response({"error": "Remisión no encontrada."}, status=404)
         self._solo_troquel_puro_para_no_general(request, _remision_operador_ops(rem))
-        rem.asignar_numero()
-        ctx = _remision_operador_pdf_ctx(rem)
-        try:
-            html_pdf = render_to_string("cotizaciones/pdf_remision_operador.html", ctx)
-            pdf_bytes = WeasyprintHTML(string=html_pdf).write_pdf()
-        except Exception as e:
-            traceback.print_exc()
-            return Response({"error": str(e)}, status=502)
+        pdf_bytes, error = _render_pdf_numerado(rem, lambda: WeasyprintHTML(
+            string=render_to_string("cotizaciones/pdf_remision_operador.html", _remision_operador_pdf_ctx(rem)),
+        ).write_pdf())
+        if error:
+            return error
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="Remision_{rem.numero}.pdf"'
         return response
@@ -2451,6 +2471,8 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             )
             # A voided one is no longer a delivery: Admin keeps it in Anuladas.
             .exclude(estado="anulada")
+            # No REM- number means no PDF yet (or merged as a draft): not listed.
+            .exclude(numero__isnull=True).exclude(numero="")
             .select_related("cliente", "orden", "generada_por")
             .prefetch_related("remisiones_consolidadas__orden")
             .distinct()
@@ -2650,6 +2672,10 @@ class RemisionViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
+        if self.action == "list":
+            # Only issued remissions (with a REM- number) are listed anywhere:
+            # a draft has no PDF yet and is issued from Producción › Remisiones.
+            qs = qs.exclude(numero__isnull=True).exclude(numero="")
         estado = self.request.query_params.get("estado")
         if estado:
             qs = qs.filter(estado=estado)
@@ -2718,16 +2744,13 @@ class RemisionViewSet(viewsets.ModelViewSet):
         """
         rem = self.get_object()
         es_admin = (request.data.get("tipo") or request.query_params.get("tipo")) == "admin"
-        rem.asignar_numero()
-        # El desglose de la cuchilla con el desperdicio solo va en el documento interno.
-        ctx = _remision_operador_pdf_ctx(rem, admin=es_admin, con_desperdicio=es_admin)
         template = "cotizaciones/pdf_remision_admin.html" if es_admin else "cotizaciones/pdf_remision_operador.html"
-        try:
-            html_pdf = render_to_string(template, ctx)
-            pdf_bytes = WeasyprintHTML(string=html_pdf).write_pdf()
-        except Exception as e:
-            traceback.print_exc()
-            return Response({"error": str(e)}, status=502)
+        # El desglose de la cuchilla con el desperdicio solo va en el documento interno.
+        pdf_bytes, error = _render_pdf_numerado(rem, lambda: WeasyprintHTML(string=render_to_string(
+            template, _remision_operador_pdf_ctx(rem, admin=es_admin, con_desperdicio=es_admin),
+        )).write_pdf())
+        if error:
+            return error
         filename = f"Remision_{rem.numero}_admin.pdf" if es_admin else f"Remision_{rem.numero}.pdf"
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'

@@ -75,7 +75,8 @@ class DevolverTroquelTestCase(TestCase):
         resp = self.c_op.post("/api/ordenes/consolidar_remision_operador/", {"orden_ids": [op_id]}, format="json")
         self.assertEqual(resp.status_code, 200, resp.data)
         rem_id = resp.data["remision_id"]
-        self.assertTrue(resp.data["remision_numero"])
+        # Generated but no PDF yet: no REM- number.
+        self.assertEqual(resp.data["remision_numero"], "")
         resp = self.c_op.post("/api/ordenes/devolver_remision_operador/", {"remision_id": rem_id}, format="json")
         self.assertEqual(resp.status_code, 200, resp.data)
         resp = self._cancelar_envio(formato_id)

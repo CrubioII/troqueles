@@ -163,6 +163,8 @@ CORS_ALLOWED_ORIGINS = os.getenv(
 ).split(",")
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_PREFLIGHT_MAX_AGE = 86400
+# The SPA reads the PDF filename (it carries the REM- number) cross-origin.
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 CSRF_TRUSTED_ORIGINS = os.getenv(
     "CSRF_TRUSTED_ORIGINS",

@@ -552,6 +552,29 @@ export const pdfRemisionOperadorConsolidada = (remisionId) =>
     body: JSON.stringify({ remision_id: remisionId }),
   })
 
+// Generates the remisión for these OPs and its PDF as one step. The REM-
+// number is only taken when the PDF is produced; if the PDF fails, the
+// remisión is handed back to the queue (no number, nothing in Historial) and
+// this throws. Returns { remisionId, numero, blob, filename }.
+export const generarRemisionConPdf = async (ordenIds) => {
+  const { remision_id: remisionId } = await consolidarRemisionOperador(ordenIds)
+  let error
+  try {
+    const r = await pdfRemisionOperadorConsolidada(remisionId)
+    if (r.ok) {
+      const filename = (r.headers.get('Content-Disposition') || '').match(/filename="(.+?)"/)?.[1] || ''
+      const numero = filename.match(/REM-\d+/)?.[0] || ''
+      return { remisionId, numero, blob: await r.blob(), filename: filename || `Remision_${numero || remisionId}.pdf` }
+    }
+    const body = await r.json().catch(() => null)
+    error = new Error(body?.error || `HTTP ${r.status}`)
+  } catch (e) {
+    error = e
+  }
+  await devolverRemisionOperador(remisionId).catch(() => null)
+  throw new Error(`No se generó la remisión: falló el PDF (${error?.message || 'error'}). Intenta de nuevo.`)
+}
+
 export const buscarOrdenPorNumero = (numero) =>
   apiFetch(`${BASE}/ordenes/buscar/?numero=${encodeURIComponent(numero)}`).then(json)
 

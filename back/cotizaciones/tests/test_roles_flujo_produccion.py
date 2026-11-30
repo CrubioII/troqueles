@@ -11,6 +11,7 @@ Corre contra la base de datos de test de Django (aislada, se descarta al
 terminar) — no toca db.sqlite3 de desarrollo. Ver back/scripts/test_flujo_roles.py
 para la variante manual que sí deja usuarios/datos reales para inspección.
 """
+from unittest import mock
 import datetime
 from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
@@ -32,6 +33,10 @@ def _cliente_api(user=None):
     if user is not None:
         client.force_authenticate(user=user)
     return client
+
+
+# Minimal HTML for PDF calls: Django 4.2 test-client template capture breaks on Python 3.14.
+STUB_HTML = "<html><body>REM</body></html>"
 
 
 class RolesProduccionTestCase(TestCase):
@@ -147,8 +152,9 @@ class RolesProduccionTestCase(TestCase):
         remision_legacy.save(update_fields=["generada_en", "generada_por", "enviada_en", "modificado"])
         # Legacy = created before generation was stamped (Sept 2026); a newer
         # unstamped pending remission is just not generated yet.
+        # Legacy remissions were numbered at creation.
         Remision.objects.filter(pk=remision_legacy.pk).update(
-            creado=datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc))
+            creado=datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc), numero="REM-0099")
         resp = self.c_troquelador.get("/api/ordenes/remisiones_generadas_operador/")
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(any(rem["id"] == remision_legacy.id for rem in resp.data), resp.data)
@@ -279,6 +285,11 @@ class RolesProduccionTestCase(TestCase):
         rem = Remision.objects.get(pk=generated.data["remision_id"])
         self.assertEqual(_remision_operador_pdf_ctx(rem)["procesos"][0]["cantidad_entregada"], "25")
         self.assertEqual(rem.items.count(), 2)
+        # The REM- number is taken with the PDF, not on generation.
+        self.assertEqual(Remision.objects.filter(numero__isnull=False).count(), 0)
+        with mock.patch("cotizaciones.views.render_to_string", return_value=STUB_HTML):
+            pdf = self.c_general.post("/api/ordenes/remision_operador_pdf/", {"remision_id": rem.id}, format="json")
+        self.assertEqual(pdf.status_code, 200)
         self.assertEqual(Remision.objects.filter(numero__isnull=False).count(), 1)
         self.assertIsNone(Remision.objects.get(orden_id=second.data["id"]).numero)
 

@@ -1,5 +1,7 @@
 """Producción › Remisiones (central page): one queue for die tasks and
 production orders, and a preview of the remisión that generates nothing."""
+from unittest import mock
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -11,6 +13,10 @@ def _api(user):
     c = APIClient()
     c.force_authenticate(user=user)
     return c
+
+
+# Minimal HTML for PDF calls: Django 4.2 test-client template capture breaks on Python 3.14.
+STUB_HTML = "<html><body>REM</body></html>"
 
 
 class RemisionesCentralTestCase(TestCase):
@@ -80,7 +86,11 @@ class RemisionesCentralTestCase(TestCase):
         resp = self.c_general.post("/api/ordenes/consolidar_remision_operador/",
                                    {"orden_ids": [tq, prod]}, format="json")
         self.assertEqual(resp.status_code, 200, resp.data)
-        self.assertEqual(resp.data["remision_numero"], d["numero_estimado"])
+        self.assertEqual(resp.data["remision_numero"], "")
+        with mock.patch("cotizaciones.views.render_to_string", return_value=STUB_HTML):
+            pdf = self.c_general.post("/api/ordenes/remision_operador_pdf/",
+                                      {"remision_id": resp.data["remision_id"]}, format="json")
+        self.assertIn(d["numero_estimado"], pdf["Content-Disposition"])
         cola = {f["id"] for f in self.c_general.get("/api/ordenes/remisionables_central/").data}
         self.assertFalse({tq, prod} & cola)
 
@@ -113,7 +123,35 @@ class RemisionesCentralTestCase(TestCase):
         resp = self.c_general.post("/api/ordenes/previsualizar_remision_operador/", {"orden_ids": [tq]}, format="json")
         self.assertEqual(resp.data["numero_estimado"], "REM-0007")
         resp = self.c_general.post("/api/ordenes/consolidar_remision_operador/", {"orden_ids": [tq]}, format="json")
-        self.assertEqual(resp.data["remision_numero"], "REM-0007")
+        with mock.patch("cotizaciones.views.render_to_string", return_value=STUB_HTML):
+            pdf = self.c_general.post("/api/ordenes/remision_operador_pdf/",
+                                      {"remision_id": resp.data["remision_id"]}, format="json")
+        self.assertIn("REM-0007", pdf["Content-Disposition"])
+
+    def test_numero_solo_con_pdf_y_se_devuelve_si_falla(self):
+        """No REM- number until its PDF exists; a failed PDF gives it back."""
+        tq = self._troquel()
+        gen = self.c_general.post("/api/ordenes/consolidar_remision_operador/", {"orden_ids": [tq]}, format="json")
+        rem_id = gen.data["remision_id"]
+        self.assertEqual(gen.data["remision_numero"], "")
+        hist = {r["id"] for r in self.c_general.get("/api/ordenes/remisiones_generadas_operador/").data}
+        self.assertNotIn(rem_id, hist)
+
+        # log_response is muted: Django 4.2 renders its 5xx log with templates,
+        # which the test client can't capture on Python 3.14.
+        with mock.patch("cotizaciones.views.WeasyprintHTML", side_effect=RuntimeError("boom")), \
+                mock.patch("cotizaciones.views.render_to_string", return_value=STUB_HTML), \
+                mock.patch("django.core.handlers.base.log_response"):
+            pdf = self.c_general.post("/api/ordenes/remision_operador_pdf/", {"remision_id": rem_id}, format="json")
+        self.assertEqual(pdf.status_code, 502)
+        self.assertIsNone(Remision.objects.get(pk=rem_id).numero)
+
+        with mock.patch("cotizaciones.views.render_to_string", return_value=STUB_HTML):
+            pdf = self.c_general.post("/api/ordenes/remision_operador_pdf/", {"remision_id": rem_id}, format="json")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(Remision.objects.get(pk=rem_id).numero, "REM-0001")
+        hist = {r["id"] for r in self.c_general.get("/api/ordenes/remisiones_generadas_operador/").data}
+        self.assertIn(rem_id, hist)
 
     def test_historial_no_muestra_troquel_sin_generar(self):
         """A freshly sent die is pending in the queue, not in Historial."""
@@ -128,8 +166,9 @@ class RemisionesCentralTestCase(TestCase):
         import datetime
         tq = self._troquel()
         rem = Remision.objects.get(orden_id=tq)
+        # Legacy remissions were numbered at creation.
         Remision.objects.filter(pk=rem.pk).update(
-            creado=datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc))
+            creado=datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc), numero="REM-0001")
         hist = {r["id"] for r in self.c_general.get("/api/ordenes/remisiones_generadas_operador/").data}
         self.assertIn(rem.id, hist)
 

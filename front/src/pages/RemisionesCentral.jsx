@@ -4,7 +4,7 @@ import { Icon } from '../components/Icons'
 import { fmtNum, REMISION_STATUS_DEFS, LibreBadge } from '../components/core'
 import { RegistroProcesoHistory } from '../components/RegistroProceso'
 import {
-  getRemisionablesCentral, previsualizarRemisionOperador, consolidarRemisionOperador,
+  getRemisionablesCentral, previsualizarRemisionOperador, generarRemisionConPdf,
   pdfRemisionOperadorConsolidada, getRemisionesGeneradasOperador, devolverRemisionOperador,
   descartarRemisionableOperador, cancelarEnvioFormato, getRegistrosProceso,
 } from '../api'
@@ -444,20 +444,14 @@ export default function RemisionesCentral() {
   const generar = async () => {
     setGenBusy(true); setGenError(null)
     try {
-      const { remision_id, remision_numero } = await consolidarRemisionOperador(seleccionadas.map(o => o.id))
-      // From here on the remisión exists: a failed download must not look
-      // like a failed generation.
+      // The REM- number exists only once the PDF does: if the PDF fails the
+      // remisión goes back to the queue and this throws.
+      const { numero, blob, filename } = await generarRemisionConPdf(seleccionadas.map(o => o.id))
       setConfirmar(false); setSel([]); cargar()
-      try {
-        const r = await pdfRemisionOperadorConsolidada(remision_id)
-        if (!r.ok) { const b = await r.json().catch(() => null); throw new Error(b?.error || `HTTP ${r.status}`) }
-        const nombre = (r.headers.get('Content-Disposition') || '').match(/filename="(.+?)"/)?.[1]
-        saveBlob(await r.blob(), nombre || `Remision_${remision_numero}.pdf`)
-        setAviso({ tipo: 'ok', texto: <>Remisión <strong>{remision_numero}</strong> generada y descargada.</>, irHistorial: true })
-      } catch (e) {
-        setAviso({ tipo: 'error', texto: <>Remisión <strong>{remision_numero}</strong> generada, pero el PDF no se descargó ({e?.message || 'error de descarga'}). Descárgalo desde Historial.</>, irHistorial: true })
-      }
+      saveBlob(blob, filename)
+      setAviso({ tipo: 'ok', texto: <>Remisión <strong>{numero}</strong> generada y descargada.</>, irHistorial: true })
     } catch (e) {
+      cargar()
       setGenError(e?.message || 'No se pudo generar la remisión')
     } finally {
       setGenBusy(false)
