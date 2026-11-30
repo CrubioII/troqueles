@@ -29,6 +29,17 @@ class RemisionListConsolidationTests(TestCase):
             orden=order, cliente=self.customer, fecha=timezone.localdate(),
         )
 
+    def test_list_sorted_by_number_newest_first(self):
+        """Remisiones are listed in REM- order (newest first), not by creation:
+        a remission created earlier can be issued later with a higher number."""
+        numeros = ["REM-0763", "REM-0764", "REM-0762", "REM-9999", "REM-10000"]
+        for numero in numeros:
+            rem = self.make_remision()
+            Remision.objects.filter(pk=rem.pk).update(numero=numero)
+        rows = self.client.get("/api/remisiones/", {"estado": "pendiente"}).data["results"]
+        self.assertEqual([r["numero"] for r in rows],
+                         ["REM-10000", "REM-9999", "REM-0764", "REM-0763", "REM-0762"])
+
     def test_pending_remission_has_no_number_until_issued(self):
         rem = self.make_remision()
         self.assertIsNone(rem.numero)

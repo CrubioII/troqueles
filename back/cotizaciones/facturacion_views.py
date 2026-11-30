@@ -19,7 +19,8 @@ import traceback
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, Max, OuterRef, Prefetch, Q
+from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q
+from django.db.models.functions import Length
 from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -109,7 +110,7 @@ def _pendientes_qs():
         .exclude(numero__isnull=True).exclude(numero="")
         .select_related("cliente", "orden")
         .prefetch_related(*REMISION_PREFETCH)
-        .order_by("-numero", "-id")
+        .order_by(Length("numero").desc(), F("numero").desc(), "-id")
     )
 
 

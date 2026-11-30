@@ -12,7 +12,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.core.mail import EmailMessage
 from django.db import connection, transaction
 from django.db.models import Exists, F, Max, OuterRef, ProtectedError, Q, Subquery, Sum
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Length
 from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.conf import settings
@@ -887,6 +887,11 @@ def _remision_operador_pdf_ctx(rem, admin=False, con_desperdicio=False):
     if admin:
         ctx["total_general"] = _fmt_cop(total_general)
     return ctx
+
+
+# REM- numbers newest first, numerically: shorter strings first would put
+# REM-10000 below REM-9999, so order by length, then by the text.
+REMISION_NUMERO_DESC = (Length("numero").desc(), F("numero").desc(), "-id")
 
 
 def _render_pdf_numerado(rem, render):
@@ -2476,12 +2481,8 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             .select_related("cliente", "orden", "generada_por")
             .prefetch_related("remisiones_consolidadas__orden")
             .distinct()
-            # Las remisiones antiguas no siempre tienen `generada_en`; usar
-            # una única fecha de actividad evita que queden mezcladas al final.
-            .annotate(historial_en=Coalesce(
-                "generada_en", "enviada_en", "modificado", "creado",
-            ))
-            .order_by("-historial_en", "-id")
+            # Every listed one has a REM- number: newest number first.
+            .order_by(*REMISION_NUMERO_DESC)
         )
         if not roles.puede_remisiones_generales(request.user):
             # Sin permiso de remisiones generales: fuera las que incluyan una
@@ -2676,6 +2677,8 @@ class RemisionViewSet(viewsets.ModelViewSet):
             # Only issued remissions (with a REM- number) are listed anywhere:
             # a draft has no PDF yet and is issued from Producción › Remisiones.
             qs = qs.exclude(numero__isnull=True).exclude(numero="")
+            if not self.request.query_params.get("ordering"):
+                qs = qs.order_by(*REMISION_NUMERO_DESC)
         estado = self.request.query_params.get("estado")
         if estado:
             qs = qs.filter(estado=estado)
