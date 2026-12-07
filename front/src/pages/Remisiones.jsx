@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/Icons'
 import { getRemisiones } from '../api'
-import Paginador from '../components/Paginador'
+import ScrollInfinito from '../components/ScrollInfinito'
 import { useSyncPolling } from '../lib/useSyncPolling'
 
 const TAB_DEFS = [
@@ -73,7 +73,7 @@ export default function Remisiones() {
   const paramsRef = useRef('')
 
   const buildParams = (estado, s, desde, hasta, pagina = 1) => {
-    const parts = [`estado=${estado}`, `page=${pagina}`]
+    const parts = [`estado=${estado}`, `page=${pagina}`, 'page_size=20']
     if (s) parts.push(`search=${encodeURIComponent(s)}`)
     if (estado === 'liquidada') {
       if (desde) parts.push(`fecha_after=${desde}`)
@@ -82,7 +82,7 @@ export default function Remisiones() {
     return '?' + parts.join('&')
   }
 
-  const load = (params, initial = false) => {
+  const load = (params, initial = false, append = false) => {
     paramsRef.current = params
     if (initial) setLoading(true)
     else setRefreshing(true)
@@ -90,7 +90,7 @@ export default function Remisiones() {
     getRemisiones(params)
       .then(data => {
         const list = Array.isArray(data) ? data : (data.results || [])
-        setRemisiones(list)
+        setRemisiones(prev => (append ? [...prev, ...list] : list))
         setCount(Array.isArray(data) ? data.length : (data.count || list.length))
       })
       .catch(e => setError(e.message))
@@ -103,7 +103,9 @@ export default function Remisiones() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
 
-  useSyncPolling({ remisiones: () => load(paramsRef.current) })
+  // Only refresh while on the first page: re-fetching page N would replace the
+  // accumulated list with that page alone.
+  useSyncPolling({ remisiones: () => { if (page === 1) load(paramsRef.current) } })
 
   // A new filter starts again from page 1.
   const reapply = (s = search, desde = fechaDesde, hasta = fechaHasta) => {
@@ -113,7 +115,7 @@ export default function Remisiones() {
 
   const goPage = (p) => {
     setPage(p)
-    load(buildParams(tab, search, fechaDesde, fechaHasta, p))
+    load(buildParams(tab, search, fechaDesde, fechaHasta, p), false, true)
   }
 
   const handleSearch = (v) => {
@@ -297,7 +299,7 @@ export default function Remisiones() {
             </div>
           )}
           {!loading && !error && (
-            <Paginador page={page} count={count} loading={refreshing} onPage={goPage} noun="remisiones" />
+            <ScrollInfinito shown={remisiones.length} page={page} count={count} loading={refreshing} onPage={goPage} noun="remisiones" />
           )}
         </div>
       </div>

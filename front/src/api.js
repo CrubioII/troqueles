@@ -684,7 +684,7 @@ export const getFormatosCuchillas = (ordenId) =>
 
 // Historial paginado (50 por página en el servidor). Devuelve { count, next, previous, results }.
 const pageQuery = (page, search) => {
-  const qs = new URLSearchParams({ page: String(page || 1) })
+  const qs = new URLSearchParams({ page: String(page || 1), page_size: '20' })
   if (search && search.trim()) qs.set('search', search.trim())
   return qs.toString()
 }

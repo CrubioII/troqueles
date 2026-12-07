@@ -22,7 +22,7 @@ import { useSyncPolling } from '../lib/useSyncPolling'
 import { useDragOrder } from '../hooks/useDragOrder'
 import { exactClientMatch } from '../lib/clienteDedup'
 import { saveBlob } from '../lib/download'
-import Paginador from '../components/Paginador'
+import ScrollInfinito from '../components/ScrollInfinito'
 import RemisionPreviewModal from '../components/RemisionPreview'
 
 const asList = (data) => (Array.isArray(data) ? data : (data?.results || []))
@@ -592,27 +592,31 @@ function OperadorTroqueles() {
   const busquedaHistRemDeb = useDebounced(busquedaHistRem)
 
   // Una sola página (50) por consulta; la búsqueda se hace en el servidor.
-  const loadHistorial = (page = histPage, search = busquedaHistDeb) => {
+  const loadHistorial = (page = 1, search = busquedaHistDeb) => {
+    if (page === 1 && histPage !== 1) { setHistPage(1); return }
     const req = ++histReq.current
+    if (page === 1) setHistorial([])
     setLoadingHistorial(true)
     getFormatosCuchillasPagina(page, search)
       .then(d => {
         if (req !== histReq.current) return
-        setHistorial(asList(d))
+        setHistorial(prev => (page > 1 ? [...prev, ...asList(d)] : asList(d)))
         setHistCount(d?.count ?? asList(d).length)
       })
       .catch(() => { if (req === histReq.current) { setHistorial([]); setHistCount(0) } })
       .finally(() => { if (req === histReq.current) setLoadingHistorial(false) })
   }
 
-  const loadHistRem = (page = histRemPage, search = busquedaHistRemDeb) => {
+  const loadHistRem = (page = 1, search = busquedaHistRemDeb) => {
+    if (page === 1 && histRemPage !== 1) { setHistRemPage(1); return }
     const req = ++histRemReq.current
     setLoadingHistRem(true)
     setLoadHistRemError(null)
+    if (page === 1) setHistRem([])
     getRemisionesGeneradasOperadorPagina(page, search)
       .then(d => {
         if (req !== histRemReq.current) return
-        setHistRem(asList(d))
+        setHistRem(prev => (page > 1 ? [...prev, ...asList(d)] : asList(d)))
         setHistRemCount(d?.count ?? asList(d).length)
       })
       .catch(e => {
@@ -917,7 +921,7 @@ function OperadorTroqueles() {
               </div>
               {histRemError && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--danger, #c0392b)' }}>✗ {histRemError}</div>}
             </div>
-            {loadingHistRem ? (
+            {loadingHistRem && histRem.length === 0 ? (
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)' }}>Cargando…</div>
             ) : loadHistRemError ? (
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--danger, #c0392b)', fontSize: 13 }}>
@@ -979,7 +983,7 @@ function OperadorTroqueles() {
               </div>
             )}
             {!loadHistRemError && (
-              <Paginador page={histRemPage} count={histRemCount} loading={loadingHistRem} onPage={setHistRemPage} noun="remisiones" />
+              <ScrollInfinito shown={histRem.length} page={histRemPage} count={histRemCount} loading={loadingHistRem} onPage={setHistRemPage} noun="remisiones" />
             )}
           </Section>
         )}
@@ -1008,7 +1012,7 @@ function OperadorTroqueles() {
             ) : (
               <FormatosCuchillasHistory
                 formatos={historial}
-                loading={loadingHistorial}
+                loading={loadingHistorial && historial.length === 0}
                 compact
                 onEdit={setEditHist}
                 canEdit={puedeEditar}
@@ -1017,7 +1021,7 @@ function OperadorTroqueles() {
                 unlockBusyId={histUnlockBusy}
               />
             )}
-            <Paginador page={histPage} count={histCount} loading={loadingHistorial} onPage={setHistPage} noun="formatos" />
+            <ScrollInfinito shown={historial.length} page={histPage} count={histCount} loading={loadingHistorial} onPage={setHistPage} noun="formatos" />
           </Section>
         )}
 

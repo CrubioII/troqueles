@@ -7,7 +7,7 @@ import { RegistroProcesoForm, RegistroProcesoHistory } from '../components/Regis
 import { getOrdenesEstacion, getRegistrosProceso, setEstacionPrioridades } from '../api'
 import { useSyncPolling } from '../lib/useSyncPolling'
 import { useDragOrder } from '../hooks/useDragOrder'
-import Paginador from '../components/Paginador'
+import ScrollInfinito from '../components/ScrollInfinito'
 
 const asList = (data) => (Array.isArray(data) ? data : (data?.results || []))
 
@@ -106,12 +106,14 @@ export default function EstacionMaquina({ estacion, estaciones, embedded = false
 
   // Paginated on the server (50 per page), newest first, all of this
   // screen's stations in one list; the search also runs on the server.
-  const loadHistorial = (page = histPage, search = busquedaHistDeb) => {
+  const loadHistorial = (page = 1, search = busquedaHistDeb) => {
+    if (page === 1 && histPage !== 1) { setHistPage(1); return }
+    if (page === 1) setHistorial([])
     setLoadingHist(true)
-    const qs = new URLSearchParams({ estacion: ids.join(','), page: String(page) })
+    const qs = new URLSearchParams({ estacion: ids.join(','), page: String(page), page_size: '20' })
     if (search.trim()) qs.set('search', search.trim())
     getRegistrosProceso(`?${qs}`)
-      .then(d => { setHistorial(asList(d)); setHistCount(d?.count ?? asList(d).length) })
+      .then(d => { setHistorial(prev => (page > 1 ? [...prev, ...asList(d)] : asList(d))); setHistCount(d?.count ?? asList(d).length) })
       .catch(() => { setHistorial([]); setHistCount(0) })
       .finally(() => setLoadingHist(false))
   }
@@ -393,10 +395,10 @@ export default function EstacionMaquina({ estacion, estaciones, embedded = false
               >
                 <RegistroProcesoHistory
                   registros={historial}
-                  loading={loadingHist}
+                  loading={loadingHist && historial.length === 0}
                   onAnulado={() => { loadHistorial(); loadLista(true) }}
                 />
-                <Paginador page={histPage} count={histCount} loading={loadingHist} onPage={setHistPage} noun="registros" />
+                <ScrollInfinito shown={historial.length} page={histPage} count={histCount} loading={loadingHist} onPage={setHistPage} noun="registros" />
               </Section>
             )}
           </>
