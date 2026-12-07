@@ -661,7 +661,10 @@ class FormatoCuchillasSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Cada fila de gan requiere tipo válido y cantidad ≥ 0.")
             if tipo not in tipos_validos or cantidad < 0:
                 raise serializers.ValidationError("Cada fila de gan requiere tipo válido y cantidad ≥ 0.")
-            filas.append({"tipo": tipo, "cantidad": cantidad})
+            nueva = {"tipo": tipo, "cantidad": cantidad}
+            if tipo == "otros":
+                nueva["detalle"] = str(fila.get("detalle") or "").strip()[:60]
+            filas.append(nueva)
         return filas
 
     def validate(self, data):

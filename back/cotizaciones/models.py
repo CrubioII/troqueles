@@ -701,6 +701,9 @@ class FormatoCuchillas(models.Model):
         ("ojo_pescado", "Ojo de pescado"),
         ("gancho", "Gancho"),
         ("ventanera", "Ventanera"),
+        ("zipper", "Zipper"),
+        ("collarin", "Collarín"),
+        ("otros", "Otros"),
     ]
 
     orden = models.ForeignKey(
@@ -738,7 +741,7 @@ class FormatoCuchillas(models.Model):
     madera = models.CharField(max_length=100, blank=True, default="")
     # Filas de caucho: [{"tipo": "verde"|"profigumi"|"blucolan", "cm": <number>}, ...]
     cauchos = models.JSONField(default=list, blank=True)
-    # Filas de gan: [{"tipo": "ojo_pescado"|"gancho"|"ventanera", "cantidad": <number>}, ...]
+    # Filas de gan: [{"tipo": "ojo_pescado"|"gancho"|"ventanera"|"zipper"|"collarin"|"otros", "cantidad": <number>, "detalle"?: str (free text, only for "otros")}, ...]
     gan = models.JSONField(default=list, blank=True)
     # Nota libre del Operador sobre este troquel. Viaja a la remisión: se imprime
     # bajo el bloque de su OP en todos los PDF (operador, cliente y admin).

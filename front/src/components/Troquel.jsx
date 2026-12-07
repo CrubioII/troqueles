@@ -35,6 +35,9 @@ const GAN_TIPOS = [
   { value: 'ojo_pescado', label: 'Ojo de pescado' },
   { value: 'gancho', label: 'Gancho' },
   { value: 'ventanera', label: 'Ventanera' },
+  { value: 'zipper', label: 'Zipper' },
+  { value: 'collarin', label: 'Collarín' },
+  { value: 'otros', label: 'Otros' },
 ]
 const GAN_TIPO_LABELS = Object.fromEntries(GAN_TIPOS.map(t => [t.value, t.label]))
 const SAC_SIZE_LABELS = Object.fromEntries(SAC_SIZES.map(s => [s.value, s.label]))
@@ -600,6 +603,11 @@ export function FormatoCuchillasForm({ ordenId, onCreated, formato, onUpdated, o
                   {GAN_TIPOS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
               </Field>
+              {row.tipo === 'otros' && (
+                <Field label={idx === 0 ? 'Detalle' : ''} w={180}>
+                  <input className="input" maxLength={60} placeholder="¿Cuál?" value={row.detalle || ''} onChange={e => setGan(idx, 'detalle', e.target.value)} />
+                </Field>
+              )}
               <Field label={idx === 0 ? 'Cantidad' : ''} w={90}><NumField step={1} placeholder="0" value={row.cantidad} onChange={v => setGan(idx, 'cantidad', v)} /></Field>
               <button
                 className="btn sm" onClick={() => removeGan(idx)}
@@ -811,7 +819,7 @@ export function FormatosCuchillasHistory({ formatos, loading, onEdit, showOrden 
               ? f.sacabocados.map(r => `${SAC_SIZE_LABELS[r.medida] || r.medida}: ${r.cantidad}`).join(' · ')
               : sacCell(f)
             const gan = (f.gan || []).length
-              ? f.gan.map(r => `${GAN_TIPO_LABELS[r.tipo] || r.tipo}: ${r.cantidad}`).join(' · ')
+              ? f.gan.map(r => `${GAN_TIPO_LABELS[r.tipo] || r.tipo}${r.detalle ? ` (${r.detalle})` : ''}: ${r.cantidad}`).join(' · ')
               : (f.gan_legacy || '')
             const perforado = (f.perforados || []).length
               ? f.perforados.map(r => medidaCell(r.cm, r.medida, '')).filter(Boolean).join(' · ')

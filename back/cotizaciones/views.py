@@ -240,7 +240,11 @@ def _build_costos_seed(formato, precios=None):
             tipo = fila.get("tipo") or ""
             cantidad = float(fila.get("cantidad") or 0)
             if cantidad > 0:
-                add(f"gan-{idx}", GAN_LABELS.get(tipo, tipo or "Gan"), "", "und", cantidad,
+                detalle = (fila.get("detalle") or "").strip() if tipo == "otros" else ""
+                label = GAN_LABELS.get(tipo, tipo or "Gan")
+                if detalle:
+                    label = f"{label}: {detalle}"
+                add(f"gan-{idx}", label, "", "und", cantidad,
                     price_key=f"gan:{tipo}" if tipo else "gan")
     elif (formato.gan_legacy or "").strip():
         add("gan", "Gan", formato.gan_legacy.strip(), "und", 0)
