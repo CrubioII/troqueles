@@ -3401,6 +3401,15 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
             return
         formato = self.get_object()
         if formato.estado not in ("pendiente", "devuelto", "borrador"):
+            # Last review before remitting: General / jefe may fix an approved
+            # formato, but only while its OP's remisión has not been generated.
+            if (
+                formato.estado == "aprobado"
+                and formato.orden_id
+                and puede_editar_desde_remision(request.user)
+                and _op_editable_desde_remision(formato.orden)
+            ):
+                return
             raise PermissionDenied("Solo administradores pueden realizar esta acción.")
 
     def perform_update(self, serializer):

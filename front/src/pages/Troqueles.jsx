@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { puedeCorregirRegistros } from '../lib/accesoProduccion'
+import { puedeCorregirRegistros, puedeRemisionesGenerales } from '../lib/accesoProduccion'
 import { ProgressBar, REMISION_STATUS_DEFS, SaveStatus } from '../components/core'
 import { Icon } from '../components/Icons'
 import { useAutosave } from '../hooks/useAutosave'
@@ -530,6 +530,7 @@ function OperadorTroqueles() {
   // Retirar un formato ya enviado (cancelar envío / devolver / desbloquear) es
   // corregir un envío: solo el jefe de producción o el Admin.
   const corrige = puedeCorregirRegistros(user)
+  const esGeneral = puedeRemisionesGenerales(user)  // última revisión antes de remisionar
   const navigate = useNavigate()
   const [tab, setTab] = useState('pendientes')
   const [showNueva, setShowNueva] = useState(false)   // modal Nueva tarea de troquel
@@ -577,6 +578,9 @@ function OperadorTroqueles() {
   const [genOk, setGenOk] = useState(null)          // número de la última remisión generada
   const [genSinPdf, setGenSinPdf] = useState(null)  // generada, pero el PDF no se descargó
   const [confirmGen, setConfirmGen] = useState(false) // modal previo a generar
+  const [previewOp, setPreviewOp] = useState(null)     // OP en vista previa (solo lectura del PDF)
+  const [editFormatoRem, setEditFormatoRem] = useState(null) // { op, formato } en revisión final
+  const [abriendoFormato, setAbriendoFormato] = useState(null) // id de OP cargando su formato
 
   const loadLista = (silent = false) => {
     if (!silent) setLoadingLista(true)
@@ -862,6 +866,23 @@ function OperadorTroqueles() {
       .finally(() => setHistUnlockBusy(null))
   }
 
+  // Última revisión (General / jefe / Admin): abre el formato ya enviado de la OP
+  // para corregirlo sin devolverlo a la cola; la OP sigue lista para remisionar.
+  const abrirFormatoRem = async (op) => {
+    setAbriendoFormato(op.id)
+    setGenError(null)
+    try {
+      const fs = asList(await getFormatosCuchillas(op.id))
+      const formato = fs.find(f => f.id === op.formato_id) || fs[0]
+      if (!formato) throw new Error('No se encontró el formato de cuchillas de esta OP')
+      setEditFormatoRem({ op, formato })
+    } catch (e) {
+      setGenError(e?.message || 'No se pudo abrir el formato de cuchillas')
+    } finally {
+      setAbriendoFormato(null)
+    }
+  }
+
   const volver = () => { setOrden(null); setFormatos([]); loadLista() }
 
   if (!orden) {
@@ -1109,13 +1130,31 @@ function OperadorTroqueles() {
           </Section>
         )}
 
-        {tab === 'remisiones' && (
+        {tab === 'remisiones' && editFormatoRem && (
+          <>
+            <button className="btn" style={{ marginTop: 16 }} onClick={() => { setEditFormatoRem(null); loadRemisionables() }}>
+              <Icon.ArrowLeft /> Volver a remisiones
+            </button>
+            <div style={{ marginTop: 16, padding: '12px 16px', borderRadius: 8, background: 'var(--accent-soft, #eef4fd)', border: '1px solid var(--line)', fontSize: 13, color: 'var(--ink-2)' }}>
+              🔎 Revisión final: corrige lo que se haya registrado mal. Pulsa <strong>Guardar</strong> y vuelve a remisiones; la OP sigue lista para remisionar y el cambio queda a tu nombre.
+            </div>
+            <Section title={`Revisar formato de cuchillas — ${editFormatoRem.op.numero}${editFormatoRem.op.cliente_nombre ? ` · ${editFormatoRem.op.cliente_nombre}` : ''}`}>
+              <FormatoCuchillasForm
+                formato={editFormatoRem.formato}
+                ordenId={editFormatoRem.op.id}
+                onUpdated={loadRemisionables}
+                onCancel={() => { setEditFormatoRem(null); loadRemisionables() }}
+              />
+            </Section>
+          </>
+        )}
+        {tab === 'remisiones' && !editFormatoRem && (
           <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 8, background: 'var(--accent-soft, #eef4fd)', border: '1px solid var(--line)', fontSize: 13, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
             <span>Ahora puedes remisionar <strong>troqueles y producción juntos</strong>, con vista previa del PDF, en la página central de Remisiones.</span>
             <button className="btn sm primary" onClick={() => navigate('/produccion/remisiones')}>Ir a Remisiones</button>
           </div>
         )}
-        {tab === 'remisiones' && (
+        {tab === 'remisiones' && !editFormatoRem && (
           <Section
             title="Remisiones — selecciona troqueles de un cliente"
             actions={
@@ -1221,7 +1260,26 @@ function OperadorTroqueles() {
                               <td style={{ padding: '10px 12px', width: 90, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, fontSize: 13 }}>{op.numero}</td>
                               <td style={{ padding: '10px 12px', color: 'var(--ink-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{op.referencia}</td>
                               <td style={{ padding: '10px 12px', width: 70, fontFamily: 'JetBrains Mono, monospace', color: 'var(--ink-2)' }} title="Unidades del producto en la OP — no es la cantidad de troqueles (siempre es 1 por tarea)">{op.cantidad} uds</td>
-                              <td style={{ padding: '10px 12px', width: 200, textAlign: 'right', whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
+                              <td style={{ padding: '10px 12px', width: esGeneral ? 360 : 280, textAlign: 'right', whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
+                                <button
+                                  className="btn sm"
+                                  style={{ marginRight: 6 }}
+                                  onClick={() => setPreviewOp(op)}
+                                  title="Ver cómo quedará la remisión de esta OP (PDF) antes de generarla"
+                                >
+                                  Vista previa
+                                </button>
+                                {op.formato_id && esGeneral && (
+                                  <button
+                                    className="btn sm primary"
+                                    style={{ marginRight: 6 }}
+                                    disabled={abriendoFormato === op.id}
+                                    onClick={() => abrirFormatoRem(op)}
+                                    title="Última revisión: corregir el formato de cuchillas de esta OP sin sacarla de remisiones"
+                                  >
+                                    {abriendoFormato === op.id ? 'Abriendo…' : 'Editar formato'}
+                                  </button>
+                                )}
                                 {op.formato_id && corrige && (
                                   <button
                                     className="btn sm"
@@ -1269,6 +1327,16 @@ function OperadorTroqueles() {
           />
         )}
 
+        {previewOp && (
+          <RemisionPreviewModal
+            ordenIds={[previewOp.id]}
+            title="Vista previa"
+            subtitle={`${previewOp.numero} · ${previewOp.cliente_nombre || ''}`}
+            onEdited={loadRemisionables}
+            onClose={() => setPreviewOp(null)}
+          />
+        )}
+
         {confirmGen && (
           <RemisionPreviewModal
             ordenIds={selRem}
@@ -1296,7 +1364,7 @@ function OperadorTroqueles() {
           </Section>
 
           {!loadingFormatos && formatos.length === 0 && (
-            <Section title="Formato de cuchillas + tiempos">
+            <Section title="Formato de cuchillas">
               <FormatoCuchillasForm
                 ordenId={orden.id}
                 onCreated={() => loadFormatos(orden.id)}

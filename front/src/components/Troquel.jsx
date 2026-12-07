@@ -332,30 +332,6 @@ const initFormato = (formato) => {
   return f
 }
 
-// Entrada de duración: horas + minutos → guarda minutos enteros (analizable)
-function HourMinField({ minutes, onChange }) {
-  const total = Number(minutes) || 0
-  const h = Math.floor(total / 60)
-  const min = total % 60
-  const update = (nh, nm) => onChange(Math.max(0, (Number(nh) || 0) * 60 + (Number(nm) || 0)))
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-      <input className="input" type="number" min="0" placeholder="0" style={{ width: 60 }} value={h || ''} onChange={e => update(e.target.value, min)} />
-      <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>h</span>
-      <input className="input" type="number" min="0" max="59" placeholder="0" style={{ width: 60 }} value={min || ''} onChange={e => update(h, e.target.value)} />
-      <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>min</span>
-    </div>
-  )
-}
-
-// Minutos → "1h 20m" / "45m" para mostrar en historial
-const fmtMin = (m) => {
-  const n = Number(m) || 0
-  if (!n) return '0m'
-  const h = Math.floor(n / 60), min = n % 60
-  return h ? `${h}h ${min}m` : `${min}m`
-}
-
 export function FormatoCuchillasForm({ ordenId, onCreated, formato, onUpdated, onCancel, onDraftSaved, resubmit = false }) {
   const isEdit = !!formato && !resubmit
   // "Reenviar" solo si el formato ya pasó por la cola (devuelto/pendiente);
@@ -622,17 +598,6 @@ export function FormatoCuchillasForm({ ordenId, onCreated, formato, onUpdated, o
         </div>
       </div>
 
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
-          Tiempos
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-          <Field label="Encalado"><HourMinField minutes={form.tiempo_encalado_min} onChange={v => set('tiempo_encalado_min', v)} /></Field>
-          <Field label="Encuchillado"><HourMinField minutes={form.tiempo_encuchillado_min} onChange={v => set('tiempo_encuchillado_min', v)} /></Field>
-          <Field label="Encauchado"><HourMinField minutes={form.tiempo_encauchado_min} onChange={v => set('tiempo_encauchado_min', v)} /></Field>
-        </div>
-      </div>
-
       {/* Nota de este troquel: sale impresa bajo su bloque en la remisión */}
       <div>
         <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
@@ -772,7 +737,7 @@ export function FormatosCuchillasHistory({ formatos, loading, onEdit, showOrden 
     )
   }
 
-  const headers = ['Fecha / Hora', 'Estado', 'Operador', 'Cuchilla', 'Desperdicio', 'Total', 'Grafa', 'Caucho', 'Puntos', 'ch / sac / perfo / gan', 'Tiempos (enc/cuch/cauch)', 'Observaciones']
+  const headers = ['Fecha / Hora', 'Estado', 'Operador', 'Cuchilla', 'Desperdicio', 'Total', 'Grafa', 'Caucho', 'Puntos', 'ch / sac / perfo / gan', 'Observaciones']
   if (showOrden) headers.unshift('OP #', 'Cliente')
   if (onEdit) headers.push('')
 
@@ -861,7 +826,6 @@ export function FormatosCuchillasHistory({ formatos, loading, onEdit, showOrden 
                 <td style={{ padding: '8px 12px', fontSize: 12, whiteSpace: 'nowrap' }}>{caucho}</td>
                 <td style={{ padding: '8px 12px', fontSize: 12 }}>{puntos}</td>
                 <td style={{ padding: '8px 12px', fontSize: 12 }}>{chSacGan}</td>
-                <td style={{ padding: '8px 12px', fontSize: 12 }}>{[f.tiempo_encalado_min, f.tiempo_encuchillado_min, f.tiempo_encauchado_min].map(fmtMin).join(' / ')}</td>
                 <td style={{ padding: '8px 12px', fontSize: 12, color: 'var(--ink-2)', maxWidth: 260, whiteSpace: 'pre-wrap' }} title={f.observaciones || ''}>{f.observaciones || '—'}</td>
                 {onEdit && (
                   <td style={{ padding: '8px 12px' }}>
