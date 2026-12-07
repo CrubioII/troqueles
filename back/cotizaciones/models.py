@@ -398,9 +398,16 @@ class OrdenCambio(models.Model):
     """Auditoría de ediciones de campos clave de una OP (quién/cuándo/antes/después)."""
 
     orden = models.ForeignKey(OrdenProduccion, on_delete=models.CASCADE, related_name="cambios")
-    campo = models.CharField(max_length=50)  # 'referencia' | 'fecha_entrega' | 'cliente'
+    # 'referencia' | 'fecha_entrega' | 'cliente' from the OP form; a readable
+    # label ("Cuchilla (cm)", "Impresora · cantidad realizada"…) when the edit
+    # came from the remisión preview (origen="vista_previa_remision").
+    campo = models.CharField(max_length=80)
     valor_anterior = models.CharField(max_length=300, blank=True, default="")
     valor_nuevo = models.CharField(max_length=300, blank=True, default="")
+    # Where the edit was made: "" = OP form; "vista_previa_remision" = the
+    # editable remisión preview, which writes straight to the die form,
+    # station records and OP so the system matches what gets printed.
+    origen = models.CharField(max_length=30, blank=True, default="")
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="cambios_orden",
@@ -592,6 +599,10 @@ class RegistroProceso(models.Model):
     material = models.CharField(max_length=120, blank=True, default="")
 
     observaciones = models.TextField(blank=True, default="")
+    # Printed wording of this record on the remisión, rewritten on its preview:
+    # {"proceso"?: str, "detalle"?: str (one line per row)}. Replaces the text
+    # derived from the fields above only on the documents.
+    textos_remision = models.JSONField(default=dict, blank=True)
     operador = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="registros_proceso",
@@ -732,6 +743,11 @@ class FormatoCuchillas(models.Model):
     # Nota libre del Operador sobre este troquel. Viaja a la remisión: se imprime
     # bajo el bloque de su OP en todos los PDF (operador, cliente y admin).
     observaciones = models.TextField(blank=True, default="")
+    # Printed wording of consumption lines, rewritten on the remisión preview:
+    # {line key: {"concepto"?: str, "detalle"?: str}} (keys of
+    # _build_costos_seed). Display only — quantities and prices still come
+    # from the structured fields, so costing is unaffected.
+    textos_remision = models.JSONField(default=dict, blank=True)
     # Legacy (solo lectura, formatos anteriores al formulario estructurado)
     dos_puntos = models.BooleanField(default=False)
     tres_puntos = models.BooleanField(default=False)
@@ -811,7 +827,19 @@ class Remision(models.Model):
     # Snapshot editable de datos del cliente impresos en el comprobante
     direccion = models.CharField(max_length=300, blank=True, default="")
     ciudad = models.CharField(max_length=120, blank=True, default="")
+    # Internal note (Admin's liquidation screen). Never printed.
     observaciones = models.TextField(blank=True, default="")
+    # Observation printed on every PDF of this remisión, typed in the
+    # remisión preview before generating it (or by the Admin when liquidating).
+    # Separate from `observaciones` so old internal notes never start printing.
+    observacion_impresa = models.TextField(blank=True, default="")
+    # Client name / NIT / phone as printed on this remisión, when rewritten on
+    # the preview. Blank = the client's current data. A snapshot of this
+    # document only: the Cliente record (shared by every quote, OP and
+    # invoice) is never renamed from a remisión.
+    nombre_impreso = models.CharField(max_length=200, blank=True, default="")
+    nit_impreso = models.CharField(max_length=50, blank=True, default="")
+    telefono_impreso = models.CharField(max_length=50, blank=True, default="")
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="pendiente")
     # True si la OP tenía un proceso `troquel` (fabricación de molde) activo al
     # generarse esta remisión — permite al Admin distinguir en el listado una
@@ -877,6 +905,18 @@ class Remision(models.Model):
                 except IntegrityError:
                     continue
         raise IntegrityError("Could not allocate a remission number")
+
+    @property
+    def pdf_nombre(self):
+        return self.nombre_impreso or self.cliente.nombre
+
+    @property
+    def pdf_nit(self):
+        return self.nit_impreso or self.cliente.nit
+
+    @property
+    def pdf_telefono(self):
+        return self.telefono_impreso or self.cliente.telefono
 
     @property
     def op_referencia(self):

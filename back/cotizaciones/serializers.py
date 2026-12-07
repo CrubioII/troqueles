@@ -903,10 +903,16 @@ class OrdenCambioSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrdenCambio
-        fields = ["id", "fecha_hora", "campo", "campo_label", "valor_anterior", "valor_nuevo", "usuario_username"]
+        fields = [
+            "id", "fecha_hora", "campo", "campo_label", "valor_anterior", "valor_nuevo",
+            "usuario_username", "origen", "orden_numero",
+        ]
+
+    orden_numero = serializers.CharField(source="orden.numero", read_only=True, default="")
 
     def get_campo_label(self, obj):
-        return self.CAMPO_LABELS.get(obj.campo, obj.campo)
+        label = self.CAMPO_LABELS.get(obj.campo, obj.campo)
+        return f"{label} (desde remisión)" if obj.origen == "vista_previa_remision" else label
 
 
 class RemisionableOperadorSerializer(serializers.ModelSerializer):
@@ -1015,7 +1021,7 @@ class RemisionSerializer(serializers.ModelSerializer):
             "id", "numero", "fecha",
             "orden", "orden_numero",
             "cliente", "cliente_nombre", "cliente_email", "cliente_telefono", "cliente_nit",
-            "direccion", "ciudad", "observaciones", "mostrar_valores", "tiene_troquel",
+            "direccion", "ciudad", "observaciones", "observacion_impresa", "nombre_impreso", "nit_impreso", "telefono_impreso", "mostrar_valores", "tiene_troquel",
             "estado", "enviada_en", "liquidada_en",
             "consolidada_en", "consolidada_en_remision", "consolidada_en_numero",
             "anulada_en", "anulada_por_username", "anulacion_motivo",

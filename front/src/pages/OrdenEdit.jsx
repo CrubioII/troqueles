@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext'
 import { useGuardedNavigate, useUnsavedGuard } from '../context/UnsavedChangesContext'
 import { buildDefaultProcesos, buildBlankState, docToState, stateToDoc, seedProcesosFromApi, computeCalc } from '../lib/opQuoteShared'
 import { saveBlob } from '../lib/download'
+import RemisionPreviewModal from '../components/RemisionPreview'
 
 // Resumen estático para OP creada desde cotización (datos bloqueados)
 function OrdenResumenLocked({ d, calc, papelCatalog, showMoney = true }) {
@@ -92,6 +93,8 @@ export default function OrdenEdit() {
   const [saveError, setSaveError] = useState(null)
   const [remissionBusy, setRemissionBusy] = useState(false)
   const [remissionError, setRemissionError] = useState(null)
+  // OP id whose remisión is being reviewed in the preview before generating.
+  const [remissionPreview, setRemissionPreview] = useState(null)
 
   const locked = !!d.cotizacionId
 
@@ -247,11 +250,9 @@ export default function OrdenEdit() {
         markPristine()
       }
       if (!d.remisionGenerada) {
-        // Number and PDF are one step: on failure the remisión goes back
-        // and this throws (see generarRemisionConPdf).
-        const generated = await generarRemisionConPdf([orderId])
-        setData(prev => ({ ...prev, remisionId: generated.remisionId, remisionGenerada: true }))
-        saveBlob(generated.blob, generated.filename)
+        // First the preview (as it will print, correctable); generating
+        // happens from there (confirmFinishedRemission).
+        setRemissionPreview(orderId)
         return
       }
       const response = await pdfRemisionOperadorConsolidada(d.remisionId)
@@ -261,6 +262,23 @@ export default function OrdenEdit() {
       }
       const filename = (response.headers.get('Content-Disposition') || '').match(/filename="(.+?)"/)?.[1]
       await downloadBlob(response, filename || 'Remision.pdf')
+    } catch (error) {
+      setRemissionError(error.message || 'No se pudo generar la remisión')
+    } finally {
+      setRemissionBusy(false)
+    }
+  }
+
+  const confirmFinishedRemission = async (datos) => {
+    setRemissionBusy(true)
+    setRemissionError(null)
+    try {
+      // Number and PDF are one step: on failure the remisión goes back
+      // and this throws (see generarRemisionConPdf).
+      const generated = await generarRemisionConPdf([remissionPreview], datos)
+      setData(prev => ({ ...prev, remisionId: generated.remisionId, remisionGenerada: true }))
+      saveBlob(generated.blob, generated.filename)
+      setRemissionPreview(null)
     } catch (error) {
       setRemissionError(error.message || 'No se pudo generar la remisión')
     } finally {
@@ -515,6 +533,16 @@ export default function OrdenEdit() {
                     {saveStatus === 'saving' ? 'Guardando…' : 'Guardar'}
                   </button>
                 </div>
+              )}
+              {remissionPreview && (
+                <RemisionPreviewModal
+                  ordenIds={[remissionPreview]}
+                  subtitle={`${d.numero || ''}${d.referencia ? ` · ${d.referencia}` : ''}`}
+                  busy={remissionBusy}
+                  error={remissionError}
+                  onClose={() => { setRemissionPreview(null); setRemissionError(null) }}
+                  onConfirm={confirmFinishedRemission}
+                />
               )}
             </>
           )}

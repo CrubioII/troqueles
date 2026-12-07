@@ -23,6 +23,7 @@ import { useDragOrder } from '../hooks/useDragOrder'
 import { exactClientMatch } from '../lib/clienteDedup'
 import { saveBlob } from '../lib/download'
 import Paginador from '../components/Paginador'
+import RemisionPreviewModal from '../components/RemisionPreview'
 
 const asList = (data) => (Array.isArray(data) ? data : (data?.results || []))
 
@@ -92,33 +93,6 @@ function Section({ title, children, style, actions }) {
 }
 
 // ─────────────── Confirmación de remisión (Operador) ───────────────
-function ConfirmarRemisionModal({ cantidad, cliente, busy, error, onClose, onConfirm }) {
-  return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 9999,
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-    }}>
-      <div style={{ background: 'var(--surface)', borderRadius: 12, maxWidth: 460, width: '100%', padding: 24, boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }}>
-        <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 8 }}>
-          ⚠ Antes de generar la remisión
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 14 }}>
-          Vas a generar una remisión de <strong>{cliente || 'este cliente'}</strong> con{' '}
-          <strong>{cantidad}</strong> {cantidad === 1 ? 'troquel' : 'troqueles'}.
-          Las observaciones de cada formato de cuchillas saldrán bajo su troquel.
-        </div>
-        {error && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--danger, #c0392b)' }}>✗ {error}</div>}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
-          <button className="btn" onClick={onClose} disabled={busy}>Cancelar</button>
-          <button className="btn primary" onClick={onConfirm} disabled={busy}>
-            {busy ? 'Generando…' : 'Generar remisión'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ─────────────── Vista Admin ───────────────
 
 function AdminTroqueles() {
@@ -780,7 +754,7 @@ function OperadorTroqueles() {
     saveBlob(blob, nombre || 'Remision.pdf')
   }
 
-  const generarRemision = async () => {
+  const generarRemision = async (datos) => {
     if (!selRem.length) return
     setGenBusy(true)
     setGenError(null)
@@ -789,7 +763,7 @@ function OperadorTroqueles() {
     try {
       // The REM- number exists only once the PDF does: if the PDF fails the
       // remisión goes back to the queue and this throws.
-      const { numero, blob, filename } = await generarRemisionConPdf(selRem)
+      const { numero, blob, filename } = await generarRemisionConPdf(selRem, datos)
       setSelRem([]); setSelCliente(null); setAvisoCliente(null)
       setConfirmGen(false)
       setGenOk(numero)
@@ -1292,11 +1266,12 @@ function OperadorTroqueles() {
         )}
 
         {confirmGen && (
-          <ConfirmarRemisionModal
-            cantidad={selRem.length}
-            cliente={remisionables.find(op => op.cliente_id === selCliente)?.cliente_nombre}
+          <RemisionPreviewModal
+            ordenIds={selRem}
+            subtitle={`${remisionables.find(op => op.cliente_id === selCliente)?.cliente_nombre || ''} · ${selRem.length} ${selRem.length === 1 ? 'troquel' : 'troqueles'}`}
             busy={genBusy}
             error={genError}
+            onEdited={loadRemisionables}
             onClose={() => { if (!genBusy) { setConfirmGen(false); setGenError(null) } }}
             onConfirm={generarRemision}
           />

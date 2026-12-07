@@ -522,11 +522,13 @@ export const getRemisionablesProduccion = () =>
 
 // Crea/consolida una remisión del Operador a partir de varias OP del mismo cliente.
 // Devuelve { remision_id, remision_numero }.
-export const consolidarRemisionOperador = (ordenIds) =>
+// `datos`: what was typed in the preview for the remisión itself —
+// { observacion_impresa, direccion, ciudad } — printed on its PDF.
+export const consolidarRemisionOperador = (ordenIds, datos = {}) =>
   apiFetch(`${BASE}/ordenes/consolidar_remision_operador/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ orden_ids: ordenIds }),
+    body: JSON.stringify({ ...datos, orden_ids: ordenIds }),
   }).then(jsonConCodigo)
 
 // Producción › Remisiones (página central): troqueles + producción en una sola
@@ -536,11 +538,21 @@ export const getRemisionablesCentral = () =>
 
 // Lo que llevaría el PDF de la remisión de estas OPs, sin generar nada.
 // Mismos errores que consolidarRemisionOperador.
-export const previsualizarRemisionOperador = (ordenIds) =>
+export const previsualizarRemisionOperador = (ordenIds, datos = {}) =>
   apiFetch(`${BASE}/ordenes/previsualizar_remision_operador/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ orden_ids: ordenIds }),
+    body: JSON.stringify({ ...datos, orden_ids: ordenIds }),
+  }).then(jsonConCodigo)
+
+// Corrections typed on the remisión preview, written to the die form /
+// station record / OP they come from (audited server-side).
+// cambios: [{ tipo: 'consumo'|'desperdicio'|'troquel_observaciones'|'registro'|'op'|'complementario', ... }]
+export const editarDesdeRemision = (ordenId, cambios) =>
+  apiFetch(`${BASE}/ordenes/editar_desde_remision/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orden_id: ordenId, cambios }),
   }).then(jsonConCodigo)
 
 // Descarga el PDF de remisión del Operador (consumo en cm + firma del cliente).
@@ -556,8 +568,8 @@ export const pdfRemisionOperadorConsolidada = (remisionId) =>
 // number is only taken when the PDF is produced; if the PDF fails, the
 // remisión is handed back to the queue (no number, nothing in Historial) and
 // this throws. Returns { remisionId, numero, blob, filename }.
-export const generarRemisionConPdf = async (ordenIds) => {
-  const { remision_id: remisionId } = await consolidarRemisionOperador(ordenIds)
+export const generarRemisionConPdf = async (ordenIds, datos = {}) => {
+  const { remision_id: remisionId } = await consolidarRemisionOperador(ordenIds, datos)
   let error
   try {
     const r = await pdfRemisionOperadorConsolidada(remisionId)

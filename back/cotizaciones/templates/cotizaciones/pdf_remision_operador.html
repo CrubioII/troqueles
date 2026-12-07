@@ -220,11 +220,11 @@
   <!-- Client -->
   <div class="client-section">
     <div class="sec-label">Señores</div>
-    <div class="client-name">{{ rem.cliente.nombre }}</div>
+    <div class="client-name">{{ rem.pdf_nombre }}</div>
     <div class="client-details">
-      {% if rem.cliente.nit %}<span class="client-detail-item"><strong>NIT</strong> {{ rem.cliente.nit }}</span>{% endif %}
+      {% if rem.pdf_nit %}<span class="client-detail-item"><strong>NIT</strong> {{ rem.pdf_nit }}</span>{% endif %}
       {% if rem.direccion %}<span class="client-detail-item"><strong>Dirección</strong> {{ rem.direccion }}</span>{% endif %}
-      {% if rem.cliente.telefono %}<span class="client-detail-item"><strong>Tel.</strong> {{ rem.cliente.telefono }}</span>{% endif %}
+      {% if rem.pdf_telefono %}<span class="client-detail-item"><strong>Tel.</strong> {{ rem.pdf_telefono }}</span>{% endif %}
       {% if rem.ciudad %}<span class="client-detail-item"><strong>Ciudad</strong> {{ rem.ciudad }}</span>{% endif %}
     </div>
   </div>
@@ -326,6 +326,14 @@
         {% endfor %}
       {% endfor %}
     </ul>
+  </div>
+  {% endif %}
+
+  {% if rem.observacion_impresa %}
+  <!-- Observación general de la remisión (escrita en la vista previa / liquidación) -->
+  <div class="nota-section" style="break-inside:avoid;">
+    <div class="nota-lbl">Observaciones</div>
+    <div class="nota-text">{{ rem.observacion_impresa }}</div>
   </div>
   {% endif %}
 

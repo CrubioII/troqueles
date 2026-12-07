@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/Icons'
 import { fmtNum, REMISION_STATUS_DEFS, LibreBadge } from '../components/core'
 import { RegistroProcesoHistory } from '../components/RegistroProceso'
+import RemisionPreviewModal, { RemisionPreview } from '../components/RemisionPreview'
 import {
-  getRemisionablesCentral, previsualizarRemisionOperador, generarRemisionConPdf,
+  getRemisionablesCentral, generarRemisionConPdf,
   pdfRemisionOperadorConsolidada, getRemisionesGeneradasOperador, devolverRemisionOperador,
   descartarRemisionableOperador, cancelarEnvioFormato, getRegistrosProceso,
 } from '../api'
@@ -33,11 +34,6 @@ function fmtFecha(s) {
   const d = new Date(s.length === 10 ? `${s}T00:00:00` : s)
   if (Number.isNaN(d.getTime())) return s
   return d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
-function fmtFechaHora(s) {
-  if (!s) return ''
-  return new Date(s).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function TipoBadge({ tipo }) {
@@ -77,134 +73,26 @@ function ModalHeader({ title, subtitle, onClose }) {
   )
 }
 
-const blockStyle = { border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden', marginBottom: 12 }
-const blockHead = { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '10px 12px', background: 'var(--surface-2)', borderBottom: '1px solid var(--line)' }
 const th = { padding: '8px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-3)' }
 const td = { padding: '8px 12px', fontSize: 13, borderTop: '1px solid var(--line)', verticalAlign: 'top' }
 
-// What the remisión PDF will carry, block by block (mirrors
-// pdf_remision_operador.html: die consumption, production records, extras).
-function ContenidoRemision({ preview }) {
-  const { troqueles = [], procesos = [], complementary_processes: extras = [] } = preview
-  return (
-    <>
-      {troqueles.map(t => (
-        <div key={`t-${t.op_id}`} style={blockStyle}>
-          <div style={blockHead}>
-            <div>
-              <TipoBadge tipo="troquel" />{' '}
-              <strong style={{ fontSize: 13 }}>{t.referencia || 'Troquel'}</strong>{' '}
-              <span className="mono" style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>{t.op_numero}</span>
-              {t.operador_username && (
-                <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>
-                  Formato de cuchillas de <strong>{t.operador_username}</strong>{t.fecha_hora ? ` · ${fmtFechaHora(t.fecha_hora)}` : ''}
-                </div>
-              )}
-            </div>
-            <div style={{ fontSize: 13 }}><strong>Cantidad entregada:</strong> {t.cantidad}</div>
-          </div>
-          {t.consumos?.length ? (
-            <div className="table-scroll">
-              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 420 }}>
-                <thead><tr><th style={th}>Concepto</th><th style={th}>Detalle</th><th style={{ ...th, textAlign: 'right' }}>Consumo</th></tr></thead>
-                <tbody>
-                  {t.consumos.map((c, i) => (
-                    <tr key={i}>
-                      <td style={td}>{c.concepto}</td>
-                      <td style={{ ...td, color: 'var(--ink-2)' }}>{c.detalle}</td>
-                      <td style={{ ...td, textAlign: 'right', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'nowrap' }}>{c.cantidad} {c.unidad}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div style={{ padding: '10px 12px', fontSize: 13, color: 'var(--ink-3)' }}>Sin consumos registrados.</div>
-          )}
-          {t.observaciones && (
-            <div style={{ padding: '10px 12px', borderTop: '1px solid var(--line)', fontSize: 13 }}>
-              <strong>Observaciones del troquel:</strong> {t.observaciones}
-            </div>
-          )}
-        </div>
-      ))}
-
-      {procesos.map(p => (
-        <div key={`p-${p.op_id}`} style={blockStyle}>
-          <div style={blockHead}>
-            <div>
-              <TipoBadge tipo="produccion" />{' '}
-              <strong style={{ fontSize: 13 }}>{p.referencia || 'Producción'}</strong>{' '}
-              <span className="mono" style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>{p.op_numero}</span>
-            </div>
-            <div style={{ fontSize: 13 }}><strong>Cantidad entregada:</strong> {p.cantidad_entregada}</div>
-          </div>
-          <div className="table-scroll">
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 420 }}>
-              <thead><tr><th style={th}>Proceso</th><th style={th}>Especificación y observaciones</th><th style={{ ...th, textAlign: 'right' }}>Cantidad</th></tr></thead>
-              <tbody>
-                {p.items.map((it, i) => (
-                  <tr key={i}>
-                    <td style={{ ...td, fontWeight: 600, whiteSpace: 'nowrap' }}>{it.proceso_label}</td>
-                    <td style={{ ...td, color: 'var(--ink-2)' }}>
-                      {(it.detalle || []).map((line, j) => <div key={j}>{line}</div>)}
-                      {it.observaciones && <div style={{ marginTop: 4, color: 'var(--ink)' }}><strong>Observaciones:</strong> {it.observaciones}</div>}
-                      {!it.detalle?.length && !it.observaciones && '—'}
-                      {it.fecha_hora && <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 4 }}>{fmtFechaHora(it.fecha_hora)}</div>}
-                    </td>
-                    <td style={{ ...td, textAlign: 'right', fontFamily: 'JetBrains Mono, monospace' }}>{fmtNum(it.cantidad_realizada)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ))}
-
-      {extras.length > 0 && (
-        <div style={blockStyle}>
-          <div style={blockHead}><strong style={{ fontSize: 13 }}>Procesos complementarios</strong></div>
-          <ul style={{ margin: 0, padding: '10px 12px 10px 28px', fontSize: 13 }}>
-            {extras.flatMap(g => g.items.map((d, i) => (
-              <li key={`${g.op_numero}-${i}`}>{d} <span className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{g.op_numero}</span></li>
-            )))}
-          </ul>
-        </div>
-      )}
-    </>
-  )
-}
-
-function usePreview(ids) {
-  const [state, setState] = useState({ loading: true, data: null, error: null })
-  const key = ids.join(',')
-  useEffect(() => {
-    let vivo = true
-    setState({ loading: true, data: null, error: null })
-    previsualizarRemisionOperador(key.split(',').map(Number))
-      .then(data => { if (vivo) setState({ loading: false, data, error: null }) })
-      .catch(e => { if (vivo) setState({ loading: false, data: null, error: e?.message || 'No se pudo armar la vista previa' }) })
-    return () => { vivo = false }
-  }, [key])
-  return state
-}
-
-// "Ver registros": what this OP adds to the file, plus everything the plant
-// logged on it (all station records, not only the latest per process).
-function RegistrosModal({ op, onClose }) {
-  const preview = usePreview([op.id])
+// "Ver registros": what this OP adds to the file — drawn as the PDF prints it,
+// correctable by whoever handles general remissions — plus everything the
+// plant logged on it (all station records, not only the latest per process).
+function RegistrosModal({ op, onClose, onEdited }) {
   const [registros, setRegistros] = useState([])
   const [loadingReg, setLoadingReg] = useState(op.tipo === 'produccion')
+  const [rev, setRev] = useState(0)
   useEffect(() => {
     if (op.tipo !== 'produccion') return
     getRegistrosProceso(`?orden=${op.id}&ordering=fecha_hora`)
       .then(d => setRegistros(asList(d)))
       .catch(() => setRegistros([]))
       .finally(() => setLoadingReg(false))
-  }, [op.id, op.tipo])
+  }, [op.id, op.tipo, rev])
 
   return (
-    <Modal onClose={onClose}>
+    <Modal onClose={onClose} maxWidth={920}>
       <ModalHeader
         title={<><span className="mono">{op.numero}</span> · Lo que va en la remisión</>}
         subtitle={`${op.cliente_nombre || '—'}${op.referencia ? ` · ${op.referencia}` : ''} · ${TIPO[op.tipo]?.label || ''}`}
@@ -214,9 +102,7 @@ function RegistrosModal({ op, onClose }) {
         <div style={{ fontSize: 12, color: 'var(--ink-3)', marginBottom: 10 }}>
           Esto es exactamente lo que esta OP aporta al PDF de la remisión. Todavía no se ha generado nada.
         </div>
-        {preview.loading ? <div style={{ padding: 16, color: 'var(--ink-3)' }}>Cargando…</div>
-          : preview.error ? <div style={{ padding: 16, color: 'var(--danger, #c0392b)', fontSize: 13 }}>✗ {preview.error}</div>
-          : <ContenidoRemision preview={preview.data} />}
+        <RemisionPreview ordenIds={[op.id]} onEdited={() => { setRev(r => r + 1); onEdited?.() }} />
         {op.tipo === 'produccion' && (
           <>
             <div style={{ fontWeight: 700, fontSize: 13, margin: '18px 0 8px' }}>Todos los registros de planta</div>
@@ -233,54 +119,17 @@ function RegistrosModal({ op, onClose }) {
   )
 }
 
-// Confirm step: the whole remisión as it will be generated.
-function GenerarModal({ ops, busy, error, onClose, onConfirm }) {
-  const preview = usePreview(ops.map(o => o.id))
+// Confirm step: the whole remisión as it will be generated (editable).
+function GenerarModal({ ops, busy, error, onClose, onConfirm, onEdited }) {
   const nTroq = ops.filter(o => o.tipo === 'troquel').length
   const nProd = ops.length - nTroq
-  const d = preview.data
   return (
-    <Modal onClose={() => { if (!busy) onClose() }} maxWidth={960}>
-      <ModalHeader
-        title={d ? <>Remisión <span className="mono">{d.numero_estimado}</span> · revisión antes de generar</> : 'Revisión antes de generar'}
-        subtitle={[nTroq && `${nTroq} ${nTroq === 1 ? 'troquel' : 'troqueles'}`, nProd && `${nProd} de producción`].filter(Boolean).join(' + ')}
-        onClose={() => { if (!busy) onClose() }}
-      />
-      <div style={{ overflow: 'auto', padding: 16 }}>
-        {preview.loading ? <div style={{ padding: 16, color: 'var(--ink-3)' }}>Armando la vista previa…</div>
-          : preview.error ? <div style={{ padding: 16, color: 'var(--danger, #c0392b)', fontSize: 13 }}>✗ {preview.error}</div>
-          : (
-            <>
-              <div style={{ ...blockStyle, padding: '12px 14px' }}>
-                <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--ink-3)' }}>Cliente</div>
-                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>{d.cliente.nombre}</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 12, color: 'var(--ink-2)', marginTop: 4 }}>
-                  {d.cliente.nit && <span><strong>NIT</strong> {d.cliente.nit}</span>}
-                  {d.direccion && <span><strong>Dirección</strong> {d.direccion}</span>}
-                  {d.cliente.telefono && <span><strong>Tel.</strong> {d.cliente.telefono}</span>}
-                  {d.ciudad && <span><strong>Ciudad</strong> {d.ciudad}</span>}
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 12, color: 'var(--ink-2)', marginTop: 8 }}>
-                  <span><strong>Fecha</strong> {fmtFecha(d.fecha)}</span>
-                  <span><strong>N.º</strong> {d.numero_estimado} <span style={{ color: 'var(--ink-3)' }}>(se confirma al generar)</span></span>
-                  <span><strong>OPs</strong> {d.ops.map(o => o.numero).join(', ')}</span>
-                </div>
-              </div>
-              <ContenidoRemision preview={d} />
-              <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-                El PDF no lleva precios y tiene espacio para la firma del cliente. Al generarla, estas OPs salen de la lista y quedan en <strong>Historial</strong>, desde donde puedes volver a descargarla o devolverla mientras el administrador no la liquide.
-              </div>
-            </>
-          )}
-      </div>
-      <div style={{ padding: '12px 16px', borderTop: '1px solid var(--line)', display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
-        {error && <span style={{ fontSize: 12, color: 'var(--danger, #c0392b)', marginRight: 'auto' }}>✗ {error}</span>}
-        <button className="btn sm" disabled={busy} onClick={onClose}>Cancelar</button>
-        <button className="btn sm primary" disabled={busy || !d} onClick={onConfirm}>
-          {busy ? 'Generando…' : `Generar remisión y descargar PDF`}
-        </button>
-      </div>
-    </Modal>
+    <RemisionPreviewModal
+      ordenIds={ops.map(o => o.id)}
+      subtitle={[nTroq && `${nTroq} ${nTroq === 1 ? 'troquel' : 'troqueles'}`, nProd && `${nProd} de producción`].filter(Boolean).join(' + ')}
+      busy={busy} error={error} onClose={onClose} onConfirm={onConfirm} onEdited={onEdited}
+      note={<>El PDF no lleva precios y tiene espacio para la firma del cliente. Al generarla, estas OPs salen de la lista y quedan en <strong>Historial</strong>, desde donde puedes volver a descargarla o devolverla mientras el administrador no la liquide.</>}
+    />
   )
 }
 
@@ -441,12 +290,13 @@ export default function RemisionesCentral() {
     setSel(todas ? [] : ids)
   }
 
-  const generar = async () => {
+  const generar = async (datos) => {
     setGenBusy(true); setGenError(null)
     try {
       // The REM- number exists only once the PDF does: if the PDF fails the
-      // remisión goes back to the queue and this throws.
-      const { numero, blob, filename } = await generarRemisionConPdf(seleccionadas.map(o => o.id))
+      // remisión goes back to the queue and this throws. `datos` = printed
+      // observation / address typed in the preview.
+      const { numero, blob, filename } = await generarRemisionConPdf(seleccionadas.map(o => o.id), datos)
       setConfirmar(false); setSel([]); cargar()
       saveBlob(blob, filename)
       setAviso({ tipo: 'ok', texto: <>Remisión <strong>{numero}</strong> generada y descargada.</>, irHistorial: true })
@@ -608,9 +458,9 @@ export default function RemisionesCentral() {
         )}
       </div>
 
-      {verOp && <RegistrosModal op={verOp} onClose={() => setVerOp(null)} />}
+      {verOp && <RegistrosModal op={verOp} onClose={() => setVerOp(null)} onEdited={() => cargar(true)} />}
       {confirmar && (
-        <GenerarModal ops={seleccionadas} busy={genBusy} error={genError}
+        <GenerarModal ops={seleccionadas} busy={genBusy} error={genError} onEdited={() => cargar(true)}
           onClose={() => { setConfirmar(false); setGenError(null) }} onConfirm={generar} />
       )}
     </div>

@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import traceback
+from decimal import Decimal
 from rest_framework import viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -88,7 +89,7 @@ def _fmt_num(n):
 from .models import (
     Cliente, Papel, Cotizacion, DocumentoCliente, OrdenProduccion, OpProceso,
     RegistroMaquina, TroquelModelo, FormatoCuchillas,
-    Remision, RemisionItem, RegistroProceso, Notificacion,
+    Remision, RemisionItem, RegistroProceso, Notificacion, OrdenCambio,
 )
 from .models import ORDEN_CAMPOS_AUDITADOS, orden_valor_legible, registrar_cambios_orden
 from .models import clientes_similares
@@ -767,15 +768,21 @@ def _remision_procesos_ctx(op):
         registro = op.registros_proceso.filter(proceso_id=proceso_id).order_by("-fecha_hora").first()
         if not registro:
             continue
+        textos = registro.textos_remision or {}
         items.append({
-            "proceso_label": chain.PROCESO_LABELS.get(proceso_id, proceso_id),
-            "detalle": _registro_detalle(registro),
+            "registro_id": registro.id,
+            "proceso_label": textos.get("proceso") or chain.PROCESO_LABELS.get(proceso_id, proceso_id),
+            "detalle": (
+                [line for line in str(textos["detalle"]).splitlines() if line.strip()]
+                if "detalle" in textos else _registro_detalle(registro)
+            ),
             "observaciones": (registro.observaciones or "").strip(),
             "cantidad_realizada": registro.cantidad_realizada,
             "fecha_hora": registro.fecha_hora,
         })
     if not items and _is_direct_finished(op):
         items.append({
+            "registro_id": None,
             "proceso_label": "Terminado",
             "detalle": [],
             "observaciones": "",
@@ -789,8 +796,23 @@ def _remision_procesos_ctx(op):
         "op_numero": op.numero,
         "referencia": op.referencia,
         "cantidad_entregada": _fmt_num(items[-1]["cantidad_realizada"]),
+        # Raw value + where it comes from, for the editable remisión preview:
+        # the latest record of the last process, or the OP itself (None).
+        "cantidad_entregada_valor": items[-1]["cantidad_realizada"],
+        "entrega_registro_id": items[-1]["registro_id"],
         "items": items,
         "additional_processes": _additional_processes(op),
+    }
+
+
+def _textos_linea(ln, override, con_desperdicio=False):
+    """Printed `concepto`/`detalle` of a consumption line: the wording typed on
+    the remisión preview (FormatoCuchillas.textos_remision) wins over the one
+    derived from the form."""
+    detalle = ln["detalle"] if con_desperdicio else _sin_desperdicio(ln["detalle"])
+    return {
+        "concepto": override.get("concepto") or ln["concepto"],
+        "detalle": override["detalle"] if "detalle" in override else detalle,
     }
 
 
@@ -823,10 +845,14 @@ def _remision_operador_pdf_ctx(rem, admin=False, con_desperdicio=False):
             raw_items = list(modelo.costos_items) if modelo and modelo.costos_items else []
         else:
             raw_items = _build_costos_seed(formato) if formato else []
+        textos = (formato.textos_remision or {}) if formato else {}
         consumos = [
             {
-                "concepto": ln["concepto"],
-                "detalle": ln["detalle"] if con_desperdicio else _sin_desperdicio(ln["detalle"]),
+                # key + raw value: the editable preview maps each printed line
+                # back to its field in the die form (see _editar_consumo_formato).
+                "key": ln.get("key", ""),
+                "valor": float(ln.get("cantidad") or 0),
+                **_textos_linea(ln, textos.get(ln.get("key", "")) or {}, con_desperdicio),
                 "cantidad": _fmt_num(ln["cantidad"]),
                 "unidad": ln["unidad"],
                 **({
@@ -912,6 +938,301 @@ def _render_pdf_numerado(rem, render):
         traceback.print_exc()
         rem.numero = numero_previo
         return None, Response({"error": str(e)}, status=502)
+
+
+def _tras_corregir_cantidad(registro, op):
+    """Side effects of correcting a record's `cantidad_realizada` (the caller
+    already saved it with its `faltante` flag): a stale shortage alert goes
+    away, and a free OP's quantity follows its first record."""
+    if not registro.faltante:
+        # Corrected up to the required quantity: the shortage alert is stale.
+        Notificacion.objects.filter(registro=registro, tipo="cantidad_faltante").delete()
+    if (
+        op.origen == "registro_libre"
+        and op.registros_proceso.order_by("fecha_hora", "id").first() == registro
+    ):
+        # A free OP's quantity is what came out of its first record.
+        op.cantidad = registro.cantidad_realizada
+        op.save(update_fields=["cantidad"])
+
+
+# ── Editable remisión preview ────────────────────────────────────────────────
+# The preview shows the remisión exactly as it will print, and whoever handles
+# general remissions can correct what is wrong right there. A correction is
+# never a cosmetic override of the PDF: it is written to the record the line
+# comes from (die form, station record, OP), so the system and the printed
+# remisión never disagree, and every change is audited in OrdenCambio with
+# origen=ORIGEN_VISTA_PREVIA (who, when, before, after).
+
+ORIGEN_VISTA_PREVIA = "vista_previa_remision"
+_OTROS_RE = re.compile(r"otros(_\d+)?")
+# Die-form fields behind each printed consumption line (`key` of _build_costos_seed).
+_CONSUMO_CAMPO = {"cuchilla": "cuchilla_cm", "grafa": "grafa_cm", "ch": "ch_cm"}
+_CONSUMO_LISTA = {
+    "caucho": ("cauchos", "cm"),
+    "sacabocados": ("sacabocados", "cantidad"),
+    "perforaciones": ("perforados", "cm"),
+    "gan": ("gan", "cantidad"),
+}
+
+
+def puede_editar_desde_remision(user):
+    return roles.puede_remisiones_generales(user) or roles.puede_corregir_registros(user)
+
+
+def _op_editable_desde_remision(op):
+    """Data can be corrected from the preview only while the OP has not been
+    remitted yet: once its remisión is generated it is a delivered document."""
+    rem = Remision.objects.filter(orden=op).first()
+    return rem is None or (rem.estado == "pendiente" and not rem.generada_en and not rem.enviada_en)
+
+
+def _formato_de_remision(op):
+    """The die form the remisión prints (same choice as _remision_operador_pdf_ctx)."""
+    return (
+        op.formatos_cuchillas.exclude(estado="borrador").order_by("-fecha_hora").first()
+        or op.formatos_cuchillas.order_by("-fecha_hora").first()
+    )
+
+
+def _numero_no_negativo(valor, entero=False):
+    try:
+        numero = float(str(valor).replace(",", "."))
+    except (TypeError, ValueError):
+        raise ValidationError("El valor debe ser un número.")
+    if numero < 0 or numero > 10_000_000:
+        raise ValidationError("El valor debe ser un número positivo.")
+    if entero:
+        if numero != int(numero):
+            raise ValidationError("Este valor debe ser un número entero.")
+        return int(numero)
+    return round(numero, 2)
+
+
+def _fmt_valor(v):
+    if isinstance(v, (int, float, Decimal)):
+        return f"{float(v):g}"
+    return str(v or "")
+
+
+def _editar_consumo_formato(formato, key, valor):
+    """Write a printed consumption line back into the die form. Returns
+    (label, before, after)."""
+    linea = next((ln for ln in _build_costos_seed(formato) if ln["key"] == key), None)
+    if linea is None:
+        raise ValidationError("Esa línea ya no está en el formato de cuchillas. Recarga la vista previa.")
+    label = f"{linea['concepto']} {_sin_desperdicio(linea['detalle'])}".strip()
+    label = f"{label} ({linea['unidad']})"
+    if key in _CONSUMO_CAMPO:
+        campo = _CONSUMO_CAMPO[key]
+        antes = getattr(formato, campo)
+        if key == "cuchilla":
+            label = "Cuchilla sin desperdicio (cm)"
+        setattr(formato, campo, Decimal(str(_numero_no_negativo(valor))))
+        formato.save(update_fields=[campo])
+        return label, antes, getattr(formato, campo)
+    if key == "sacabocados":  # legacy single-row forms
+        campo = "sac_cm" if float(formato.sac_cm or 0) > 0 else "sac_cantidad"
+        antes = getattr(formato, campo)
+        nuevo = _numero_no_negativo(valor, entero=campo == "sac_cantidad")
+        setattr(formato, campo, Decimal(str(nuevo)) if campo == "sac_cm" else nuevo)
+        formato.save(update_fields=[campo])
+        return label, antes, nuevo
+    if key == "perforaciones":  # legacy
+        antes = formato.perfo_cm
+        formato.perfo_cm = Decimal(str(_numero_no_negativo(valor)))
+        formato.save(update_fields=["perfo_cm"])
+        return label, antes, formato.perfo_cm
+    base, _, idx = key.rpartition("-")
+    if base not in _CONSUMO_LISTA or not idx.isdigit():
+        raise ValidationError("Esta línea no se puede editar desde la vista previa.")
+    campo, subcampo = _CONSUMO_LISTA[base]
+    filas = [dict(f) for f in (getattr(formato, campo) or [])]
+    i = int(idx)
+    if i >= len(filas):
+        raise ValidationError("Esa línea ya no está en el formato de cuchillas. Recarga la vista previa.")
+    antes = filas[i].get(subcampo)
+    nuevo = _numero_no_negativo(valor, entero=subcampo == "cantidad")
+    filas[i][subcampo] = nuevo
+    setattr(formato, campo, filas)
+    formato.save(update_fields=[campo])
+    return label, antes, nuevo
+
+
+def _aplicar_cambio_remision(op, cambio, user):
+    """Apply one correction from the remisión preview to its source record.
+    Returns the OrdenCambio created (None if nothing changed)."""
+    tipo = cambio.get("tipo")
+    valor = cambio.get("valor")
+    resync_troquel = False
+    if tipo in ("consumo", "desperdicio", "troquel_observaciones"):
+        formato = _formato_de_remision(op)
+        if formato is None or str(formato.id) != str(cambio.get("formato_id")):
+            raise ValidationError("El formato de cuchillas cambió. Recarga la vista previa.")
+        if tipo == "consumo":
+            label, antes, despues = _editar_consumo_formato(formato, cambio.get("key"), valor)
+        elif tipo == "desperdicio":
+            label, antes = "Desperdicio de cuchilla (cm)", formato.desperdicio_cm
+            formato.desperdicio_cm = Decimal(str(_numero_no_negativo(valor)))
+            formato.save(update_fields=["desperdicio_cm"])
+            despues = formato.desperdicio_cm
+        else:
+            label, antes = "Observaciones del troquel", formato.observaciones
+            formato.observaciones = str(valor or "").strip()
+            formato.save(update_fields=["observaciones"])
+            despues = formato.observaciones
+        resync_troquel = tipo != "troquel_observaciones" and formato.estado not in ("borrador", "devuelto")
+    elif tipo == "texto_consumo":
+        # Wording of a consumption line (Elemento / Detalle). Stored apart
+        # from the structured fields so quantities and prices are untouched.
+        formato = _formato_de_remision(op)
+        if formato is None or str(formato.id) != str(cambio.get("formato_id")):
+            raise ValidationError("El formato de cuchillas cambió. Recarga la vista previa.")
+        key = str(cambio.get("key") or "")
+        linea = next((ln for ln in _build_costos_seed(formato) if ln["key"] == key), None)
+        if linea is None:
+            raise ValidationError("Esa línea ya no está en el formato de cuchillas. Recarga la vista previa.")
+        campo = cambio.get("campo")
+        if campo not in ("concepto", "detalle"):
+            raise ValidationError("Solo se edita el elemento o el detalle de la línea.")
+        textos = dict(formato.textos_remision or {})
+        linea_textos = dict(textos.get(key) or {})
+        generado = _textos_linea(linea, {})[campo]
+        antes = _textos_linea(linea, linea_textos)[campo]
+        nuevo = str(valor or "").strip()[:300]
+        if campo == "concepto" and not nuevo:
+            nuevo = generado  # an element always has a name: empty = back to the form's
+        if nuevo == generado:
+            linea_textos.pop(campo, None)
+        else:
+            linea_textos[campo] = nuevo
+        if linea_textos:
+            textos[key] = linea_textos
+        else:
+            textos.pop(key, None)
+        formato.textos_remision = textos
+        formato.save(update_fields=["textos_remision"])
+        label = f"{linea['concepto']} · {'elemento' if campo == 'concepto' else 'detalle'} impreso"
+        despues = nuevo
+    elif tipo == "texto_registro":
+        registro = op.registros_proceso.filter(pk=cambio.get("registro_id")).first()
+        if registro is None:
+            raise ValidationError("Ese registro no es de esta OP.")
+        campo = cambio.get("campo")
+        if campo not in ("proceso", "detalle"):
+            raise ValidationError("Solo se edita el nombre o el detalle del proceso.")
+        proceso = chain.PROCESO_LABELS.get(registro.proceso_id, registro.proceso_id)
+        generado = proceso if campo == "proceso" else "\n".join(_registro_detalle(registro))
+        textos = dict(registro.textos_remision or {})
+        antes = textos.get(campo, generado)
+        nuevo = "\n".join(line.strip() for line in str(valor or "").splitlines() if line.strip())
+        if campo == "proceso":
+            nuevo = nuevo.replace("\n", " ")[:120] or generado
+        if nuevo == generado:
+            textos.pop(campo, None)
+        else:
+            textos[campo] = nuevo
+        registro.textos_remision = textos
+        registro.save(update_fields=["textos_remision"])
+        label = f"{proceso} · {'nombre' if campo == 'proceso' else 'detalle'} impreso"
+        despues = nuevo
+    elif tipo == "registro":
+        registro = op.registros_proceso.filter(pk=cambio.get("registro_id")).first()
+        if registro is None:
+            raise ValidationError("Ese registro no es de esta OP.")
+        proceso = chain.PROCESO_LABELS.get(registro.proceso_id, registro.proceso_id)
+        campo = cambio.get("campo")
+        if campo == "cantidad_realizada":
+            label, antes = f"{proceso} · cantidad realizada", registro.cantidad_realizada
+            registro.cantidad_realizada = _numero_no_negativo(valor, entero=True)
+            registro.faltante = registro.cantidad_realizada < (int(op.cantidad or 0) - int(op.sobrante or 0))
+            registro.save(update_fields=["cantidad_realizada", "faltante"])
+            _tras_corregir_cantidad(registro, op)
+            despues = registro.cantidad_realizada
+        elif campo == "observaciones":
+            label, antes = f"{proceso} · observaciones", registro.observaciones
+            registro.observaciones = str(valor or "").strip()
+            registro.save(update_fields=["observaciones"])
+            despues = registro.observaciones
+        else:
+            raise ValidationError("Ese dato del registro no se edita desde la vista previa.")
+    elif tipo == "op":
+        campo = cambio.get("campo")
+        if campo == "referencia":
+            nuevo = str(valor or "").strip()
+            if not nuevo:
+                raise ValidationError("La referencia no puede quedar vacía.")
+            label, antes = "Referencia", op.referencia
+            op.referencia = nuevo[:300]
+            op.save(update_fields=["referencia"])
+            # The pending remisión item was seeded with the old reference.
+            RemisionItem.objects.filter(op=op, remision__estado="pendiente", descripcion=antes).update(
+                descripcion=op.referencia)
+            despues = op.referencia
+        elif campo == "cantidad":
+            # Only an OP that prints its own quantity (direct finished, no records).
+            if op.registros_proceso.exists():
+                raise ValidationError("La cantidad entregada sale del registro de la estación.")
+            label, antes = "Cantidad entregada", op.cantidad
+            op.cantidad = _numero_no_negativo(valor, entero=True)
+            op.save(update_fields=["cantidad"])
+            despues = op.cantidad
+        else:
+            raise ValidationError("Ese dato de la OP no se edita desde la vista previa.")
+    elif tipo == "complementario":
+        proceso_id = str(cambio.get("proceso_id") or "")
+        proceso = op.procesos.filter(proceso_id=proceso_id, active=True).first()
+        if proceso is None or not _OTROS_RE.fullmatch(proceso_id):
+            raise ValidationError("Ese proceso complementario no es de esta OP.")
+        extras = dict(proceso.extras or {})
+        label, antes = "Proceso complementario", extras.get("descripcion") or ""
+        extras["descripcion"] = str(valor or "").strip()
+        proceso.extras = extras
+        proceso.save(update_fields=["extras"])
+        despues = extras["descripcion"]
+    else:
+        raise ValidationError("Tipo de cambio desconocido.")
+
+    if resync_troquel:
+        # Same as saving the form: costs re-seeded (prices kept) and the
+        # pending remisión item updated.
+        _sync_troquel_costos(op)
+    if _fmt_valor(antes) == _fmt_valor(despues):
+        return None
+    return OrdenCambio.objects.create(
+        orden=op,
+        campo=label[:80],
+        valor_anterior=_fmt_valor(antes)[:300],
+        valor_nuevo=_fmt_valor(despues)[:300],
+        usuario=user if getattr(user, "is_authenticated", False) else None,
+        origen=ORIGEN_VISTA_PREVIA,
+    )
+
+
+def _aplicar_datos_remision(rem, data, save=False):
+    """Remisión-level fields typed in the preview: the observation printed on
+    the PDF and the client data printed under "Señores" (name, NIT, phone,
+    address, city). Only keys present are applied."""
+    campos = []
+    for campo, largo in (("observacion_impresa", None), ("direccion", 300), ("ciudad", 120)):
+        if campo in data and data[campo] is not None:
+            valor = str(data[campo]).strip()
+            setattr(rem, campo, valor[:largo] if largo else valor)
+            campos.append(campo)
+    # Client name / NIT / phone: kept only when they differ from the client's
+    # (blank = the client's own data), so an untouched remisión follows the
+    # client record like before.
+    for campo, original, largo in (
+        ("nombre_impreso", rem.cliente.nombre, 200),
+        ("nit_impreso", rem.cliente.nit, 50),
+        ("telefono_impreso", rem.cliente.telefono, 50),
+    ):
+        if campo in data and data[campo] is not None:
+            valor = str(data[campo]).strip()
+            setattr(rem, campo, "" if valor == (original or "") else valor[:largo])
+            campos.append(campo)
+    if save and campos:
+        rem.save(update_fields=campos + ["modificado"])
 
 
 def _liquidar_remision(rem, email=None, extra_emails=None):
@@ -1493,7 +1814,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         # se ocultan en el serializer para quien no sea staff; `_solo_op_directa`
         # le cierra al no-staff las OPs que nacieron de una cotización, que son
         # del Admin.
-        if self.action in ("list", "retrieve", "produccion", "buscar", "produccion_pendientes", "enviar_remision", "remision_pdf", "cancelar_remision", "remisionables_operador", "remisionables_produccion", "remisionables_central", "previsualizar_remision_operador", "consolidar_remision_operador", "remision_operador_pdf", "remisiones_generadas_operador", "devolver_remision_operador", "descartar_remisionable_operador", "remisiones_solicitadas", "editar_campos", "create", "update", "partial_update", "next_numero"):
+        if self.action in ("list", "retrieve", "produccion", "buscar", "produccion_pendientes", "enviar_remision", "remision_pdf", "cancelar_remision", "remisionables_operador", "remisionables_produccion", "remisionables_central", "previsualizar_remision_operador", "editar_desde_remision", "consolidar_remision_operador", "remision_operador_pdf", "remisiones_generadas_operador", "devolver_remision_operador", "descartar_remisionable_operador", "remisiones_solicitadas", "editar_campos", "create", "update", "partial_update", "next_numero"):
             self._require_rol_produccion(request)
             return
         _require_admin(request)
@@ -1518,6 +1839,8 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         # Producción › Remisiones (central page): the queue filters production
         # orders by role itself; the preview runs the same checks as generating.
         "remisionables_central", "previsualizar_remision_operador",
+        # Corrections from the preview check their own (narrower) role inside.
+        "editar_desde_remision",
     }
     # CRUD de la OP en sí (pantalla "Órdenes (CRUD)" y el modal de "+ Nueva
     # tarea de troquel" en Troqueles.jsx): General y Troquelador, no Guillotina
@@ -2302,6 +2625,9 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         target, error = self._preparar_remision_operador(request)
         if error is not None:
             return error
+        # Observation / address typed in the preview travel with the remisión
+        # and print on its PDF.
+        _aplicar_datos_remision(target, request.data, save=True)
         # Se estampa aquí y no al descargar el PDF: `remision_operador_pdf`
         # también sirve para re-descargar desde el historial.
         campos = ["generada_en", "generada_por", "modificado"]
@@ -2314,46 +2640,134 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
     def previsualizar_remision_operador(self, request):
         """POST /api/ordenes/previsualizar_remision_operador/ — Operador o Admin.
 
-        Body { "orden_ids": [int, ...] }. Exactly what `consolidar_remision_operador`
-        would put in the remisión PDF — client, the number it would take, each
-        die's consumption and each production order's records — without
-        generating anything: the same preparation runs inside a transaction
-        that is always rolled back. Same validations (and errors) as generating.
+        Body { "orden_ids": [int, ...], "observacion_impresa"?, "direccion"?, "ciudad"? }.
+        Exactly what `consolidar_remision_operador` would put in the remisión
+        PDF — client, the number it would take, each die's consumption and each
+        production order's records — without generating anything: the same
+        preparation runs inside a transaction that is always rolled back. Same
+        validations (and errors) as generating.
+
+        Also carries what the editable preview needs: raw values and the
+        record behind each printed line, whether this user may correct them
+        (`puede_editar`) and the corrections already made from a preview.
         """
+        # Before preparing: inside the preview the OPs' remissions are already
+        # merged (consolidada), which would read as "already remitted".
+        editables = {
+            op.id: _op_editable_desde_remision(op)
+            for op in OrdenProduccion.objects.filter(pk__in=request.data.get("orden_ids") or [])
+        } if isinstance(request.data.get("orden_ids"), list) else {}
         with transaction.atomic():
             target, error = self._preparar_remision_operador(request)
             if error is not None:
                 transaction.set_rollback(True)
                 return error
-            ctx = _remision_operador_pdf_ctx(target)
-            ops = _remision_operador_ops(target)
-            data = {
-                # Same rule as asignar_numero: a remission numbered earlier keeps
-                # its number; otherwise it takes the next one.
-                "numero_estimado": target.numero or Remision.siguiente_numero(),
-                "fecha": target.fecha,
-                "cliente": {
-                    "nombre": target.cliente.nombre,
-                    "nit": target.cliente.nit,
-                    "telefono": target.cliente.telefono,
-                },
-                "direccion": target.direccion,
-                "ciudad": target.ciudad,
-                "ops": [
-                    {
-                        "id": op.id, "numero": op.numero, "referencia": op.referencia,
-                        "tipo": "produccion" if op.procesos.filter(
-                            proceso_id__in=chain.CHAIN_PROCESOS, active=True
-                        ).exists() or _is_direct_finished(op) else "troquel",
-                    }
-                    for op in ops
-                ],
-                "troqueles": ctx["troqueles"],
-                "procesos": ctx["procesos"],
-                "complementary_processes": ctx["complementary_processes"],
-            }
+            _aplicar_datos_remision(target, request.data)
+            data = self._datos_vista_previa(request, target, editables)
             transaction.set_rollback(True)
         return Response(data)
+
+    @action(detail=False, methods=["post"], url_path="editar_desde_remision")
+    def editar_desde_remision(self, request):
+        """POST /api/ordenes/editar_desde_remision/ — General / jefe / Admin.
+
+        Body { "orden_id": int, "cambios": [ {tipo, ...}, ... ] }. Corrections
+        made on the remisión preview, written to the record each printed line
+        comes from, so the OP keeps what was actually delivered:
+          - consumo {formato_id, key, valor}: a die-form quantity (cuchilla cm,
+            caucho cm, sacabocados und…); costs and the pending remisión
+            item are re-synced as when the form is saved
+          - desperdicio {formato_id, valor} · troquel_observaciones {formato_id, valor}
+          - registro {registro_id, campo: cantidad_realizada|observaciones, valor}
+          - op {campo: referencia|cantidad, valor} (cantidad only without records)
+          - complementario {proceso_id, valor}: an "otros" process description
+        All-or-nothing; each change is audited in OrdenCambio (who, when,
+        before, after, origen=vista_previa_remision). Only while the OP has not
+        been remitted.
+        """
+        if not puede_editar_desde_remision(request.user):
+            raise PermissionDenied("Solo el operador general, el jefe de producción o el administrador pueden corregir datos desde la remisión.")
+        op = OrdenProduccion.objects.filter(pk=request.data.get("orden_id")).first()
+        if op is None:
+            return Response({"error": "OP no encontrada."}, status=404)
+        cambios = request.data.get("cambios")
+        if not isinstance(cambios, list) or not cambios:
+            return Response({"error": "Falta cambios."}, status=400)
+        if not _op_editable_desde_remision(op):
+            return Response({"error": f"La remisión de {op.numero} ya fue generada: ya no se corrige desde aquí."}, status=409)
+        try:
+            with transaction.atomic():
+                hechos = [c for c in (_aplicar_cambio_remision(op, cambio, request.user) for cambio in cambios) if c]
+        except ValidationError as e:
+            detalle = e.detail[0] if isinstance(e.detail, list) else e.detail
+            return Response({"error": str(detalle)}, status=400)
+        return Response({"ok": True, "cambios": OrdenCambioSerializer(hechos, many=True).data})
+
+    def _datos_vista_previa(self, request, target, editables):
+        ctx = _remision_operador_pdf_ctx(target)
+        ops = _remision_operador_ops(target)
+        formatos = {
+            f.id: f for f in FormatoCuchillas.objects.filter(
+                pk__in=[t["formato_id"] for t in ctx["troqueles"] if t["formato_id"]])
+        }
+        troqueles = []
+        for t in ctx["troqueles"]:
+            formato = formatos.get(t["formato_id"])
+            troqueles.append({
+                **t,
+                # Raw cuchilla parts: the PDF prints their sum on one line.
+                "cuchilla_cm": float(formato.cuchilla_cm or 0) if formato else 0,
+                "desperdicio_cm": float(formato.desperdicio_cm or 0) if formato else 0,
+            })
+        return {
+            # Same rule as asignar_numero: a remission numbered earlier keeps
+            # its number; otherwise it takes the next one.
+            "numero_estimado": target.numero or Remision.siguiente_numero(),
+            "fecha": target.fecha,
+            "logo_uri": ctx["logo_uri"],
+            "cliente": {
+                "nombre": target.pdf_nombre,
+                "nit": target.pdf_nit,
+                "telefono": target.pdf_telefono,
+            },
+            "direccion": target.direccion,
+            "ciudad": target.ciudad,
+            "observacion_impresa": target.observacion_impresa,
+            "ops": [
+                {
+                    "id": op.id, "numero": op.numero, "referencia": op.referencia,
+                    "tipo": "produccion" if op.procesos.filter(
+                        proceso_id__in=chain.CHAIN_PROCESOS, active=True
+                    ).exists() or _is_direct_finished(op) else "troquel",
+                    "editable": editables.get(op.id, False),
+                }
+                for op in ops
+            ],
+            "troqueles": troqueles,
+            "procesos": ctx["procesos"],
+            "complementary_processes": ctx["complementary_processes"],
+            # Same descriptions with the process they belong to, for editing.
+            "complementarios": [
+                {
+                    "op_id": op.id, "op_numero": op.numero,
+                    "items": [
+                        {"proceso_id": p.proceso_id, "descripcion": str((p.extras or {}).get("descripcion") or "").strip()}
+                        for p in sorted(
+                            (p for p in op.procesos.all() if p.active and _OTROS_RE.fullmatch(p.proceso_id)),
+                            key=lambda p: 0 if p.proceso_id == "otros" else int(p.proceso_id[6:]),
+                        )
+                        if str((p.extras or {}).get("descripcion") or "").strip()
+                    ],
+                }
+                for op in ops
+            ],
+            "puede_editar": puede_editar_desde_remision(request.user),
+            "cambios": OrdenCambioSerializer(
+                OrdenCambio.objects.filter(orden__in=ops, origen=ORIGEN_VISTA_PREVIA)
+                .select_related("usuario", "orden")[:50],
+                many=True,
+            ).data,
+        }
 
     def _preparar_remision_operador(self, request):
         """Validate `orden_ids` and build the pending remission they would form
@@ -3385,17 +3799,8 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
             extra["faltante"] = realizada < (int(op.cantidad or 0) - int(op.sobrante or 0))
         with transaction.atomic():
             registro = serializer.save(**extra)
-            if extra and not registro.faltante:
-                # Corrected up to the required quantity: the shortage alert is stale.
-                Notificacion.objects.filter(registro=registro, tipo="cantidad_faltante").delete()
-            if (
-                "cantidad_realizada" in serializer.validated_data
-                and op.origen == "registro_libre"
-                and op.registros_proceso.order_by("fecha_hora", "id").first() == registro
-            ):
-                # A free OP's quantity is what came out of its first record.
-                op.cantidad = registro.cantidad_realizada
-                op.save(update_fields=["cantidad"])
+            if "cantidad_realizada" in serializer.validated_data:
+                _tras_corregir_cantidad(registro, op)
         if "monto_cobrado" in data:
             _sync_remision_item_op(op)
         return Response(self.get_serializer(registro).data)
