@@ -123,7 +123,7 @@ export default function FacturaDetalle() {
 
   const aplicar = (f) => {
     setFactura(f)
-    setForm({ fecha: f.fecha, total: Number(f.total), observaciones: f.observaciones || '' })
+    setForm({ consecutivo_dian: f.consecutivo_dian, fecha: f.fecha, total: Number(f.total), observaciones: f.observaciones || '' })
   }
 
   useEffect(() => {
@@ -150,13 +150,15 @@ export default function FacturaDetalle() {
     return <div className="app"><div style={{ padding: 32, textAlign: 'center', color: 'var(--ink-3)' }}><Icon.Spinner /> Cargando…</div></div>
   }
 
-  const cambios = form.fecha !== factura.fecha
+  const cambios = form.consecutivo_dian !== factura.consecutivo_dian
+    || form.fecha !== factura.fecha
     || Number(form.total) !== Number(factura.total)
     || form.observaciones !== (factura.observaciones || '')
   const sumaRemisiones = factura.remisiones.reduce((s, r) => s + Number(r.total || 0), 0)
   const c = factura.cliente_datos || {}
 
   const guardar = async () => {
+    if (!form.consecutivo_dian.trim()) { setError('Escribe el consecutivo de la factura (DIAN).'); return }
     if (form.total === '' || form.total == null) { setError('Escribe el total de la factura.'); return }
     setGuardando(true)
     setError(null)
@@ -173,7 +175,7 @@ export default function FacturaDetalle() {
   const cambiarEstado = async (estado) => {
     if (estado === factura.estado) return
     if (estado === 'cancelada' && !window.confirm(
-      `¿Cancelar la factura ${factura.codigo}? Conserva su número en el consecutivo y sus remisiones vuelven a Pendientes para facturarlas de nuevo.`,
+      `¿Cancelar la factura ${factura.codigo}? Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.`,
     )) return
     setGuardando(true)
     setError(null)
@@ -190,7 +192,7 @@ export default function FacturaDetalle() {
   }
 
   const eliminar = async () => {
-    if (!window.confirm(`¿Eliminar la factura ${factura.codigo}? Sus remisiones vuelven a Pendientes y el número ${factura.codigo} queda libre para la próxima factura.`)) return
+    if (!window.confirm(`¿Eliminar la factura ${factura.codigo}? Sus remisiones vuelven a Pendientes.`)) return
     setGuardando(true)
     try {
       await deleteFactura(factura.id)
@@ -228,7 +230,7 @@ export default function FacturaDetalle() {
       <div style={{ maxWidth: 920, margin: '0 auto', padding: 'clamp(12px, 4vw, 28px) clamp(12px, 4vw, 24px)' }}>
         {factura.estado === 'cancelada' && (
           <div className="note" style={{ marginBottom: 16 }}>
-            <Icon.Info /> Esta factura está cancelada. Conserva su número en el consecutivo y sus remisiones volvieron a Pendientes.
+            <Icon.Info /> Esta factura está cancelada. Conserva su registro y sus remisiones volvieron a Pendientes.
           </div>
         )}
         {error && (
@@ -240,6 +242,11 @@ export default function FacturaDetalle() {
         <div className="section open" style={sectionStyle}>
           <div style={titleStyle}>Factura</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 14 }}>
+            <label style={{ fontSize: 12 }}>
+              <div style={labelStyle}>Consecutivo DIAN</div>
+              <input className="input mono" value={form.consecutivo_dian} maxLength={50}
+                onChange={e => setForm(f => ({ ...f, consecutivo_dian: e.target.value }))} />
+            </label>
             <label style={{ fontSize: 12 }}>
               <div style={labelStyle}>Fecha</div>
               <input type="date" className="input" value={form.fecha}
@@ -322,14 +329,12 @@ export default function FacturaDetalle() {
           <RemisionFacturada key={rem.id} rem={rem} onPdf={bajarPdf} generando={pdfId === rem.id} />
         ))}
 
-        {factura.es_ultima && (
-          <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: 8 }}>
-            <button className="btn" style={{ color: 'var(--danger)' }} onClick={eliminar} disabled={guardando}
-              title="Solo la última factura se puede eliminar, para que el consecutivo no salte">
-              <Icon.Trash /> Eliminar factura
-            </button>
-          </div>
-        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: 8 }}>
+          <button className="btn" style={{ color: 'var(--danger)' }} onClick={eliminar} disabled={guardando}
+            title="Elimina el registro; para conservarlo márcala como cancelada">
+            <Icon.Trash /> Eliminar factura
+          </button>
+        </div>
       </div>
     </div>
   )

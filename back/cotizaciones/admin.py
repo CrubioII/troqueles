@@ -152,8 +152,8 @@ class NotificacionAdmin(admin.ModelAdmin):
 
 @admin.register(Factura)
 class FacturaAdmin(admin.ModelAdmin):
-    list_display = ["numero", "fecha", "cliente", "total", "estado"]
+    list_display = ["consecutivo_dian", "fecha", "cliente", "total", "estado"]
     list_filter = ["estado"]
-    search_fields = ["numero", "cliente__nombre"]
+    search_fields = ["consecutivo_dian", "cliente__nombre"]
     filter_horizontal = ["remisiones"]
     readonly_fields = ["creada", "modificada", "estado_cambiado_en", "creada_por"]

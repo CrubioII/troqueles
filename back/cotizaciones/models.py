@@ -1058,13 +1058,15 @@ class PerfilOperador(models.Model):
 class Factura(models.Model):
     """Invoice the accountant registers against one or more liquidated remissions.
 
-    The invoice itself is issued outside this system; here the accountant only
-    records its number and grand total (no per-item or per-troquel values).
+    The invoice itself is issued outside this system (DIAN electronic
+    invoicing); here the accountant only records its number and grand total
+    (no per-item or per-troquel values).
 
-    `numero` is assigned by the server, starting at 1 and never skipping
-    (max + 1); it is shown as `codigo` = FAC-0001, like REM-/OP-/COT-.
-    A voided invoice is kept as estado=cancelada so its number stays in the
-    sequence, and its remissions go back to the pending list.
+    `consecutivo_dian` is free text typed by the accountant (the DIAN number,
+    e.g. "FE-1234"); the system does not generate or sequence it. `codigo`
+    exposes it as the invoice's display name.
+    A voided invoice is kept as estado=cancelada, and its remissions go back
+    to the pending list.
     """
 
     ESTADO_CHOICES = [
@@ -1073,7 +1075,7 @@ class Factura(models.Model):
         ("cancelada", "Cancelada"),
     ]
 
-    numero = models.PositiveIntegerField(unique=True)
+    consecutivo_dian = models.CharField(max_length=50)
     fecha = models.DateField()
     cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT, related_name="facturas")
     total = models.DecimalField(max_digits=14, decimal_places=2)
@@ -1089,15 +1091,12 @@ class Factura(models.Model):
     modificada = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-numero"]
+        ordering = ["-id"]
 
     @property
     def codigo(self):
-        return codigo_factura(self.numero)
+        return self.consecutivo_dian
 
     def __str__(self):
         return f"{self.codigo} · {self.cliente}"
 
-
-def codigo_factura(numero):
-    return f"FAC-{numero:04d}" if numero is not None else ""

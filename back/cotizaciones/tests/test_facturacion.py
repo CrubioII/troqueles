@@ -40,9 +40,10 @@ class FacturacionTests(TestCase):
         return rem
 
     def facturar(self, rems, total="5000", estado="por_cobrar", **extra):
-        return self.api.post("/api/facturas/", {
-            "remision_ids": [r.id for r in rems], "total": total, "estado": estado, **extra,
-        }, format="json")
+        self._seq = getattr(self, "_seq", 0) + 1
+        body = {"remision_ids": [r.id for r in rems], "total": total, "estado": estado,
+                "consecutivo_dian": f"FE-{self._seq}", **extra}
+        return self.api.post("/api/facturas/", body, format="json")
 
     def pendientes(self, **params):
         return self.api.get("/api/facturas/pendientes/", params).data["results"]
@@ -80,7 +81,7 @@ class FacturacionTests(TestCase):
         self.api.force_authenticate(admin)
         res = self.api.delete(f"/api/remisiones/{facturada.id}/")
         self.assertEqual(res.status_code, 409)
-        self.assertIn("FAC-0001", res.data["error"])
+        self.assertIn("FE-1", res.data["error"])
         res = self.api.post(f"/api/remisiones/{otra.id}/importar/", {"remision_ids": [facturada.id]}, format="json")
         self.assertEqual(res.status_code, 409)
         res = self.api.post(f"/api/remisiones/{facturada.id}/importar/", {"remision_ids": [otra.id]}, format="json")
@@ -93,23 +94,24 @@ class FacturacionTests(TestCase):
         self.api.force_authenticate(admin)
         self.assertEqual(self.api.delete(f"/api/remisiones/{facturada.id}/").status_code, 200)
 
-    def test_number_is_assigned_from_one_without_gaps(self):
+    def test_dian_number_is_free_text_required_and_unique(self):
         a, b, c = self.make_remision(), self.make_remision(), self.make_remision()
-        self.assertEqual(self.api.get("/api/facturas/siguiente_numero/").data["siguiente_codigo"], "FAC-0001")
-        # A number sent by the client is ignored: the server assigns it.
-        res = self.facturar([a], numero=500)
-        self.assertEqual((res.data["numero"], res.data["codigo"]), (1, "FAC-0001"))
-        self.assertEqual(self.facturar([b]).data["codigo"], "FAC-0002")
-        self.assertEqual(self.api.get("/api/facturas/siguiente_numero/").data["siguiente_codigo"], "FAC-0003")
-        self.assertEqual(self.facturar([c]).data["codigo"], "FAC-0003")
+        self.assertEqual(self.facturar([a], consecutivo_dian="").status_code, 400)
+        res = self.facturar([a], consecutivo_dian="  FE  1234 ")
+        self.assertEqual((res.status_code, res.data["codigo"]), (201, "FE 1234"))
+        self.assertEqual(self.facturar([b], consecutivo_dian="fe 1234").status_code, 409)
+        self.assertEqual(self.facturar([b], consecutivo_dian="SETP-990000001").status_code, 201)
+        # Editable (typo fix), still unique.
+        url = f"/api/facturas/{res.data['id']}/"
+        self.assertEqual(self.api.patch(url, {"consecutivo_dian": "SETP-990000001"}, format="json").status_code, 409)
+        self.assertEqual(self.api.patch(url, {"consecutivo_dian": "FE-1235"}, format="json").data["codigo"], "FE-1235")
 
-    def test_only_last_invoice_can_be_deleted(self):
+    def test_invoice_can_be_deleted_and_remissions_return(self):
         a, b = self.make_remision(), self.make_remision()
         f1 = self.facturar([a]).data
-        f2 = self.facturar([b]).data
-        self.assertEqual(self.api.delete(f"/api/facturas/{f1['id']}/").status_code, 409)
-        self.assertEqual(self.api.delete(f"/api/facturas/{f2['id']}/").status_code, 200)
-        self.assertEqual([r["id"] for r in self.pendientes()], [b.id])
+        self.facturar([b])
+        self.assertEqual(self.api.delete(f"/api/facturas/{f1['id']}/").status_code, 200)
+        self.assertEqual([r["id"] for r in self.pendientes()], [a.id])
 
     def test_several_remissions_same_client_only(self):
         a, b = self.make_remision(), self.make_remision()
@@ -142,17 +144,17 @@ class FacturacionTests(TestCase):
         self.facturar([r3])
 
         def numeros(**params):
-            return [f["numero"] for f in self.api.get("/api/facturas/", params).data["results"]]
+            return [f["consecutivo_dian"] for f in self.api.get("/api/facturas/", params).data["results"]]
 
-        self.assertEqual(numeros(cliente="pepito"), [2, 1])
-        self.assertEqual(numeros(cliente="pepito", trabajo="laminado"), [1])
-        self.assertEqual(numeros(trabajo="laminado", fecha_after=hoy.isoformat()), [3])
-        self.assertEqual(numeros(fecha_before=ayer.isoformat()), [1])
-        self.assertEqual(numeros(fecha=hoy.isoformat()), [3, 2])
-        self.assertEqual(numeros(estado="pagada"), [2])
-        self.assertEqual(numeros(numero="FAC-0003"), [3])
-        self.assertEqual(numeros(estado="por_cobrar", cliente="pepito"), [1])
-        self.assertEqual(numeros(trabajo="barnizado"), [3])
+        self.assertEqual(numeros(cliente="pepito"), ["FE-2", "FE-1"])
+        self.assertEqual(numeros(cliente="pepito", trabajo="laminado"), ["FE-1"])
+        self.assertEqual(numeros(trabajo="laminado", fecha_after=hoy.isoformat()), ["FE-3"])
+        self.assertEqual(numeros(fecha_before=ayer.isoformat()), ["FE-1"])
+        self.assertEqual(numeros(fecha=hoy.isoformat()), ["FE-3", "FE-2"])
+        self.assertEqual(numeros(estado="pagada"), ["FE-2"])
+        self.assertEqual(numeros(numero="fe-3"), ["FE-3"])
+        self.assertEqual(numeros(estado="por_cobrar", cliente="pepito"), ["FE-1"])
+        self.assertEqual(numeros(trabajo="barnizado"), ["FE-3"])
         self.assertEqual(self.pendientes(), [])
         totales = self.api.get("/api/facturas/").data["totales"]
         self.assertEqual(totales, {"por_cobrar": "10000", "pagada": "5000", "cancelada": "0"})
@@ -170,7 +172,7 @@ class FacturacionTests(TestCase):
         f = self.facturar([a], total="1500", observaciones="Pago en 30 días").data
         res = self.api.get(f"/api/facturas/{f['id']}/")
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data["codigo"], "FAC-0001")
+        self.assertEqual(res.data["codigo"], "FE-1")
         self.assertEqual(res.data["cliente_datos"]["nombre"], "Pepito Pérez")
         self.assertEqual(res.data["creada_por"], "fact_contadora")
         rem = res.data["remisiones"][0]

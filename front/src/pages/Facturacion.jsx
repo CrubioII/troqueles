@@ -7,7 +7,7 @@ import {
   hoyISO, fmtFecha, money, descargar,
 } from '../lib/facturacion'
 import {
-  getFacturacionPendientes, getFacturas, getSiguienteNumeroFactura, createFactura,
+  getFacturacionPendientes, getFacturas, createFactura,
   updateFactura, pdfRemisionFacturacion,
 } from '../api'
 
@@ -75,7 +75,8 @@ const ORDEN_PENDIENTES = {
   valor: (a, b) => Number(a.total || 0) - Number(b.total || 0),
 }
 const ORDEN_HISTORIAL = {
-  numero: (a, b) => cmpNum(a.numero, b.numero),
+  numero: (a, b) => cmpNum(a.id, b.id),
+  consecutivo: (a, b) => cmpTexto(a.consecutivo_dian, b.consecutivo_dian),
   fecha: (a, b) => cmpTexto(a.fecha, b.fecha),
   cliente: (a, b) => cmpTexto(a.cliente_nombre, b.cliente_nombre),
   referencia: (a, b) => cmpTexto(a.referencias?.[0], b.referencias?.[0]),
@@ -206,7 +207,7 @@ function FiltrosBar({ filtros, setFiltros, clientes, onLimpiar }) {
         </div>
         <div>
           <label style={label}>N° factura</label>
-          <input className="input mono" placeholder="Ej. FAC-0012" value={filtros.numero} onChange={set('numero')} />
+          <input className="input mono" placeholder="Ej. FE-1234" value={filtros.numero} onChange={set('numero')} />
         </div>
         {hayFiltros && (
           <div>
@@ -228,8 +229,8 @@ function FacturaModal({ modo, remisiones, factura, onClose, onSaved }) {
     () => (esNueva ? remisiones.reduce((s, r) => s + Number(r.total || 0), 0) : Number(factura.total)),
     [esNueva, remisiones, factura],
   )
-  // El consecutivo lo asigna el servidor (FAC-0001, FAC-0002…): solo se muestra.
-  const [codigo, setCodigo] = useState(esNueva ? '' : factura.codigo)
+  // Consecutivo de la DIAN: texto libre que escribe la contadora.
+  const [consecutivo, setConsecutivo] = useState(esNueva ? '' : factura.consecutivo_dian)
   const [fecha, setFecha] = useState(esNueva ? hoyISO() : factura.fecha)
   const [total, setTotal] = useState(sugerido)
   const [obs, setObs] = useState(esNueva ? '' : factura.observaciones || '')
@@ -240,13 +241,6 @@ function FacturaModal({ modo, remisiones, factura, onClose, onSaved }) {
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    if (!esNueva) return
-    getSiguienteNumeroFactura()
-      .then(d => setCodigo(d.siguiente_codigo))
-      .catch(() => {})
-  }, [esNueva])
-
-  useEffect(() => {
     const onKey = e => { if (e.key === 'Escape' && !saving) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -254,15 +248,16 @@ function FacturaModal({ modo, remisiones, factura, onClose, onSaved }) {
 
   const guardar = async () => {
     setError(null)
+    if (!consecutivo.trim()) { setError('Escribe el consecutivo de la factura (DIAN).'); return }
     if (total === '' || total == null) { setError('Escribe el total de la factura.'); return }
     if (esNueva && !estado) { setError('Elige el estado de la factura: por cobrar o pagada.'); return }
     setSaving(true)
     try {
       const saved = esNueva
         ? await createFactura({
-          remision_ids: remisiones.map(r => r.id), fecha, total, estado, observaciones: obs,
+          remision_ids: remisiones.map(r => r.id), consecutivo_dian: consecutivo, fecha, total, estado, observaciones: obs,
         })
-        : await updateFactura(factura.id, { fecha, total, observaciones: obs })
+        : await updateFactura(factura.id, { consecutivo_dian: consecutivo, fecha, total, observaciones: obs })
       onSaved(saved)
     } catch (e) {
       setError(e.message)
@@ -296,16 +291,9 @@ function FacturaModal({ modo, remisiones, factura, onClose, onSaved }) {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
-              <label style={label}>N° de factura</label>
-              <div className="mono" style={{
-                height: 32, display: 'flex', alignItems: 'center', padding: '0 10px', borderRadius: 6,
-                background: 'var(--surface-2)', fontWeight: 700, fontSize: 14, color: 'var(--ink)',
-              }}>
-                {codigo || '…'}
-              </div>
-              {esNueva && (
-                <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 4 }}>Consecutivo automático.</div>
-              )}
+              <label style={label}>Consecutivo DIAN</label>
+              <input className="input mono" value={consecutivo} maxLength={50} autoFocus={esNueva}
+                placeholder="Ej. FE-1234" onChange={e => setConsecutivo(e.target.value)} />
             </div>
             <div>
               <label style={label}>Fecha</label>
@@ -443,7 +431,7 @@ function HistorialTabla({ rows, onEstado, onAbrir, busyId, orden, onOrden }) {
     <table style={{ width: '100%', minWidth: 900, borderCollapse: 'collapse', fontSize: 13 }}>
       <thead>
         <tr style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--border)' }}>
-          <ThOrden campo="numero" orden={orden} onOrden={onOrden}>Factura</ThOrden>
+          <ThOrden campo="consecutivo" orden={orden} onOrden={onOrden}>Factura</ThOrden>
           <ThOrden campo="fecha" orden={orden} onOrden={onOrden}>Fecha</ThOrden>
           <ThOrden campo="cliente" orden={orden} onOrden={onOrden}>Cliente</ThOrden>
           <ThOrden campo="referencia" orden={orden} onOrden={onOrden}>Referencia</ThOrden>
@@ -619,7 +607,7 @@ export default function Facturacion() {
   const cambiarEstado = async (f, estado) => {
     if (estado === f.estado) return
     if (estado === 'cancelada' && !window.confirm(
-      `¿Cancelar la factura ${f.codigo}? Conserva su número en el consecutivo y sus remisiones vuelven a Pendientes para facturarlas de nuevo.`,
+      `¿Cancelar la factura ${f.codigo}? Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.`,
     )) return
     setBusyId(f.id)
     try {

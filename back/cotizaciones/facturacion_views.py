@@ -18,8 +18,8 @@ Access: roles.puede_facturacion (Admin or PerfilOperador.es_contadora).
 import traceback
 from decimal import Decimal, InvalidOperation
 
-from django.db import IntegrityError, transaction
-from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q
+from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Prefetch, Q
 from django.db.models.functions import Length
 from django.http import HttpResponse
 from django.template.loader import render_to_string
@@ -31,7 +31,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from . import roles
-from .models import Factura, Remision, codigo_factura
+from .models import Factura, Remision
 
 
 def _require_facturacion(request):
@@ -176,14 +176,13 @@ class FacturaSerializer(serializers.ModelSerializer):
     remisiones = serializers.SerializerMethodField()
     referencias = serializers.SerializerMethodField()
     trabajos = serializers.SerializerMethodField()
-    es_ultima = serializers.SerializerMethodField()
 
     class Meta:
         model = Factura
-        fields = ["id", "numero", "codigo", "fecha", "cliente", "cliente_nombre", "total", "estado",
-                  "estado_display", "observaciones", "remisiones", "referencias", "trabajos",
-                  "es_ultima", "estado_cambiado_en", "creada", "modificada"]
-        read_only_fields = ["numero", "cliente", "creada", "modificada", "estado_cambiado_en"]
+        fields = ["id", "consecutivo_dian", "codigo", "fecha", "cliente", "cliente_nombre", "total",
+                  "estado", "estado_display", "observaciones", "remisiones", "referencias",
+                  "trabajos", "estado_cambiado_en", "creada", "modificada"]
+        read_only_fields = ["cliente", "creada", "modificada", "estado_cambiado_en"]
 
     def get_remisiones(self, obj):
         return [{"id": r.id, "numero": r.numero, "fecha": r.fecha} for r in obj.remisiones.all()]
@@ -197,9 +196,6 @@ class FacturaSerializer(serializers.ModelSerializer):
     def get_trabajos(self, obj):
         activos = {t for rem in obj.remisiones.all() for t in _remision_trabajos(rem)}
         return [t for t in TRABAJOS if t in activos]
-
-    def get_es_ultima(self, obj):
-        return obj.numero == self.context.get("max_numero")
 
 
 def _remision_detalle(rem):
@@ -267,7 +263,7 @@ class FacturaViewSet(viewsets.ModelViewSet):
       fecha_before=YYYY-MM-DD   date <= (inclusive)
       trabajo=<TRABAJOS key>    troquel|impresion|laminado|barnizado|troquelado
       estado=por_cobrar|pagada|cancelada   (history only)
-      numero=<FAC-0012|12>      invoice number (history only)
+      numero=<text>             DIAN consecutive contains (history only)
     """
 
     serializer_class = FacturaSerializer
@@ -289,21 +285,16 @@ class FacturaViewSet(viewsets.ModelViewSet):
             estado = params.get("estado")
             if estado:
                 qs = qs.filter(estado__in=estado.split(","))
-            numero = "".join(ch for ch in (params.get("numero") or "") if ch.isdigit())
+            numero = (params.get("numero") or "").strip()
             if numero:
-                qs = qs.filter(numero=int(numero))
-        return qs.order_by("-numero")
+                qs = qs.filter(consecutivo_dian__icontains=numero)
+        return qs.order_by("-id")
 
     def get_serializer_class(self):
         # Detail screen reads and edits through these; it needs the full breakdown back.
         if self.action in ("retrieve", "partial_update", "update"):
             return FacturaDetalleSerializer
         return FacturaSerializer
-
-    def get_serializer_context(self):
-        ctx = super().get_serializer_context()
-        ctx["max_numero"] = Factura.objects.aggregate(m=Max("numero"))["m"]
-        return ctx
 
     def list(self, request, *args, **kwargs):
         facturas = list(self.get_queryset())
@@ -319,6 +310,17 @@ class FacturaViewSet(viewsets.ModelViewSet):
         })
 
     @staticmethod
+    def _parse_consecutivo(raw):
+        return " ".join(str(raw or "").split())[:50]
+
+    @staticmethod
+    def _consecutivo_repetido(consecutivo, excluir_pk=None):
+        qs = Factura.objects.filter(consecutivo_dian__iexact=consecutivo)
+        if excluir_pk:
+            qs = qs.exclude(pk=excluir_pk)
+        return qs.exists()
+
+    @staticmethod
     def _parse_total(raw):
         try:
             total = Decimal(str(raw).replace(",", "").strip())
@@ -328,19 +330,26 @@ class FacturaViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """POST /api/facturas/ — Body:
-        { remision_ids: [..], total, estado, fecha?, observaciones? }
+        { remision_ids: [..], consecutivo_dian, total, estado, fecha?, observaciones? }
+
+        `consecutivo_dian` is the DIAN invoice number, typed by the accountant
+        (free text; the system does not generate it).
 
         `estado` is required (por_cobrar | pagada): the invoice already exists
         when it is registered, so the accountant states whether it is owed.
 
         All remissions must be pending/liquidated (not merged), belong to the same client and not
-        be on another active invoice. The number is assigned here: next
-        consecutive starting at 1 (FAC-0001), never chosen by the user.
+        be on another active invoice.
         """
         data = request.data
         ids = [int(i) for i in (data.get("remision_ids") or []) if str(i).isdigit()]
         if not ids:
             return Response({"error": "Selecciona al menos una remisión."}, status=400)
+        consecutivo = self._parse_consecutivo(data.get("consecutivo_dian"))
+        if not consecutivo:
+            return Response({"error": "Escribe el consecutivo de la factura (DIAN)."}, status=400)
+        if self._consecutivo_repetido(consecutivo):
+            return Response({"error": f"Ya existe una factura con el consecutivo {consecutivo}."}, status=409)
         total = self._parse_total(data.get("total"))
         if total is None:
             return Response({"error": "El total de la factura no es válido."}, status=400)
@@ -364,24 +373,12 @@ class FacturaViewSet(viewsets.ModelViewSet):
                 }, status=400)
 
             cliente_id = clientes.pop()
-            factura = None
-            # Two invoices registered at the same instant compete for the same
-            # number: the unique constraint makes one retry with the next.
-            for _ in range(20):
-                numero = (Factura.objects.aggregate(m=Max("numero"))["m"] or 0) + 1
-                try:
-                    with transaction.atomic():
-                        factura = Factura.objects.create(
-                            numero=numero, fecha=fecha, cliente_id=cliente_id, total=total,
-                            estado=estado, estado_cambiado_en=timezone.now(),
-                            observaciones=(data.get("observaciones") or "").strip(),
-                            creada_por=request.user,
-                        )
-                    break
-                except IntegrityError:
-                    continue
-            if factura is None:
-                return Response({"error": "No se pudo asignar el consecutivo. Intenta de nuevo."}, status=409)
+            factura = Factura.objects.create(
+                consecutivo_dian=consecutivo, fecha=fecha, cliente_id=cliente_id, total=total,
+                estado=estado, estado_cambiado_en=timezone.now(),
+                observaciones=(data.get("observaciones") or "").strip(),
+                creada_por=request.user,
+            )
             factura.remisiones.set(remisiones)
             # An invoiced remission is an issued document: give it its REM- number.
             for rem in remisiones:
@@ -391,11 +388,19 @@ class FacturaViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(factura).data, status=201)
 
     def partial_update(self, request, *args, **kwargs):
-        """PATCH /api/facturas/{id}/ — estado, total, fecha, observaciones.
-        The number and the remissions are fixed once registered."""
+        """PATCH /api/facturas/{id}/ — consecutivo_dian, estado, total, fecha,
+        observaciones. The remissions are fixed once registered."""
         factura = self.get_object()
         data = request.data
         fields = []
+        if "consecutivo_dian" in data:
+            consecutivo = self._parse_consecutivo(data["consecutivo_dian"])
+            if not consecutivo:
+                return Response({"error": "Escribe el consecutivo de la factura (DIAN)."}, status=400)
+            if self._consecutivo_repetido(consecutivo, factura.pk):
+                return Response({"error": f"Ya existe una factura con el consecutivo {consecutivo}."}, status=409)
+            factura.consecutivo_dian = consecutivo
+            fields.append("consecutivo_dian")
         if "estado" in data:
             estado = data["estado"]
             if estado not in dict(Factura.ESTADO_CHOICES):
@@ -441,17 +446,9 @@ class FacturaViewSet(viewsets.ModelViewSet):
         return self.partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
-        """DELETE — only the last invoice (to undo a typo right away) so the
-        sequence never ends up with a hole. Older ones: mark them cancelada."""
+        """DELETE — to undo a wrong registration; its remissions go back to
+        Pendientes. To keep the record of a voided invoice, mark it cancelada."""
         factura = self.get_object()
-        ultimo = Factura.objects.aggregate(m=Max("numero"))["m"]
-        if factura.numero != ultimo:
-            return Response({
-                "error": (
-                    "Solo se puede eliminar la última factura registrada, para que el "
-                    "consecutivo no salte. Para anular esta, márcala como cancelada."
-                ),
-            }, status=409)
         codigo = factura.codigo
         factura.delete()
         return Response({"ok": True, "codigo": codigo})
@@ -468,11 +465,6 @@ class FacturaViewSet(viewsets.ModelViewSet):
             # Waiting for production to generate them; they show up once numbered.
             "sin_emitir": sin_emitir,
         })
-
-    @action(detail=False, methods=["get"], url_path="siguiente_numero")
-    def siguiente_numero(self, request):
-        siguiente = (Factura.objects.aggregate(m=Max("numero"))["m"] or 0) + 1
-        return Response({"siguiente": siguiente, "siguiente_codigo": codigo_factura(siguiente)})
 
     @action(detail=False, methods=["get"], url_path=r"remisiones/(?P<remision_id>\d+)/pdf")
     def remision_pdf(self, request, remision_id=None):

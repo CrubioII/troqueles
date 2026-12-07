@@ -745,9 +745,6 @@ export const getFacturas = (filtros) =>
 export const getFactura = (id) =>
   apiFetch(`${BASE}/facturas/${id}/`).then(jsonConError)
 
-export const getSiguienteNumeroFactura = () =>
-  apiFetch(`${BASE}/facturas/siguiente_numero/`).then(jsonConError)
-
 export const createFactura = (data) =>
   apiFetch(`${BASE}/facturas/`, {
     method: 'POST',
