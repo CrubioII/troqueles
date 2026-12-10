@@ -95,6 +95,140 @@ function Section({ title, children, style, actions }) {
 // ─────────────── Confirmación de remisión (Operador) ───────────────
 // ─────────────── Vista Admin ───────────────
 
+// ─────────────── Historial Admin (por días) ───────────────
+
+const fmtDiaHistorial = (iso) => {
+  const d = new Date(iso)
+  const hoy = new Date()
+  const ayer = new Date(); ayer.setDate(hoy.getDate() - 1)
+  const mismo = (a, b) => a.toDateString() === b.toDateString()
+  const largo = d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  if (mismo(d, hoy)) return `Hoy · ${largo}`
+  if (mismo(d, ayer)) return `Ayer · ${largo}`
+  return largo.charAt(0).toUpperCase() + largo.slice(1)
+}
+const fmtHoraHistorial = (iso) =>
+  new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true })
+
+// Everything the workers logged in Troqueles, newest first, grouped by day.
+// Each row: client, reference, who did it and at what time; click to see all
+// the technical points of that formato.
+function AdminHistorial() {
+  const [items, setItems] = useState([])
+  const [page, setPage] = useState(1)
+  const [count, setCount] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
+  const [busqueda, setBusqueda] = useState('')
+  const [abierto, setAbierto] = useState(null)
+  const busquedaDeb = useDebounced(busqueda)
+  const req = useRef(0)
+
+  useEffect(() => { setPage(1) }, [busquedaDeb])
+
+  useEffect(() => {
+    const r = ++req.current
+    setLoading(true)
+    setError(null)
+    if (page === 1) setItems([])
+    getFormatosCuchillasPagina(page, busquedaDeb)
+      .then(d => {
+        if (r !== req.current) return
+        setItems(prev => (page > 1 ? [...prev, ...asList(d)] : asList(d)))
+        setCount(d?.count ?? asList(d).length)
+      })
+      .catch(e => { if (r === req.current) { setItems([]); setCount(0); setError(e?.message || 'No se pudo cargar el historial') } })
+      .finally(() => { if (r === req.current) setLoading(false) })
+  }, [page, busquedaDeb])
+
+  const dias = useMemo(() => {
+    const grupos = []
+    for (const f of items) {
+      const key = new Date(f.fecha_hora).toDateString()
+      const last = grupos[grupos.length - 1]
+      if (last && last.key === key) last.items.push(f)
+      else grupos.push({ key, fecha: f.fecha_hora, items: [f] })
+    }
+    return grupos
+  }, [items])
+
+  const th = { padding: '8px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-3)', background: 'var(--surface-2)', whiteSpace: 'nowrap' }
+
+  return (
+    <Section title="Historial de troqueles por día">
+      <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--line)' }}>
+        <div style={{ position: 'relative', maxWidth: 420 }}>
+          <input
+            className="input"
+            placeholder="Buscar por OP, cliente, referencia…"
+            value={busqueda}
+            onChange={e => setBusqueda(e.target.value)}
+            style={{ paddingLeft: 32 }}
+          />
+          <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--ink-3)' }}>
+            <Icon.Search />
+          </span>
+        </div>
+      </div>
+      {error && <div style={{ padding: 16, color: 'var(--danger, #c0392b)', fontSize: 13 }}>✗ {error}</div>}
+      {loading && items.length === 0 ? (
+        <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)' }}>Cargando…</div>
+      ) : !error && items.length === 0 ? (
+        <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)' }}>
+          {busquedaDeb.trim() ? `Sin resultados para «${busquedaDeb.trim()}»` : 'Aún no hay registros de troqueles.'}
+        </div>
+      ) : dias.map(dia => (
+        <div key={dia.key}>
+          <div style={{ padding: '10px 16px', background: 'var(--surface-2)', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', fontWeight: 700, fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <span>{fmtDiaHistorial(dia.fecha)}</span>
+            <span style={{ color: 'var(--ink-3)', fontWeight: 500 }}>{dia.items.length} {dia.items.length === 1 ? 'registro' : 'registros'}</span>
+          </div>
+          <div className="table-scroll">
+            <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>{['Hora', 'Cliente', 'Referencia', 'OP #', 'Hecho por', 'Estado'].map((h, i) => <th key={i} style={th}>{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {dia.items.map(f => (
+                  <FilaHistorial key={f.id} f={f} abierto={abierto === f.id} onToggle={() => setAbierto(abierto === f.id ? null : f.id)} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+      <ScrollInfinito shown={items.length} page={page} count={count} loading={loading} onPage={setPage} noun="registros" />
+    </Section>
+  )
+}
+
+function FilaHistorial({ f, abierto, onToggle }) {
+  const td = { padding: '9px 12px', fontSize: 12 }
+  return (
+    <>
+      <tr onClick={onToggle} style={{ borderBottom: '1px solid var(--line)', cursor: 'pointer', background: abierto ? 'var(--accent-soft, #eef4fd)' : undefined }} title="Clic para ver todos los puntos">
+        <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmtHoraHistorial(f.fecha_hora)}</td>
+        <td style={{ ...td, fontWeight: 650 }}>{f.cliente_nombre || '—'}</td>
+        <td style={{ ...td, color: 'var(--ink-2)' }}>{f.referencia || '—'}</td>
+        <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700 }}>{f.orden_numero || '—'}</td>
+        <td style={{ ...td, fontWeight: 600 }}>{f.operador_username || '—'}</td>
+        <td style={td}><EstadoFormatoBadge estado={f.estado} /></td>
+      </tr>
+      {abierto && (
+        <tr>
+          <td colSpan={6} style={{ padding: 0, background: 'var(--surface)' }}>
+            <FormatosCuchillasHistory formatos={[f]} showOrden />
+            {f.observaciones && (
+              <div style={{ padding: '4px 16px 12px', fontSize: 12, color: 'var(--ink-2)' }}><strong>Observaciones:</strong> {f.observaciones}</div>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}
+
+
 function AdminTroqueles() {
   const navigate = useNavigate()
   const [ordenes, setOrdenes] = useState([])
@@ -102,6 +236,7 @@ function AdminTroqueles() {
   const [showNueva, setShowNueva] = useState(false)      // modal Nueva tarea de troquel
   const [solicitudes, setSolicitudes] = useState([])     // envíos de remisión bloqueados por falta de precios
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [adminTab, setAdminTab] = useState('cola')       // 'cola' | 'historial'
   const [busqueda, setBusqueda] = useState('')           // filtro de la cola del operador
   const [prioridadError, setPrioridadError] = useState(null)
   const [reordenandoCliente, setReordenandoCliente] = useState(false)
@@ -264,6 +399,12 @@ function AdminTroqueles() {
 
   return (
     <div onClick={() => setConfirmDelete(null)}>
+      <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+        <button className={`btn sm${adminTab === 'cola' ? ' primary' : ''}`} onClick={() => setAdminTab('cola')}>Cola del Operador</button>
+        <button className={`btn sm${adminTab === 'historial' ? ' primary' : ''}`} onClick={() => setAdminTab('historial')}>Historial</button>
+      </div>
+      {adminTab === 'historial' && <div style={{ marginTop: 16 }}><AdminHistorial /></div>}
+      {adminTab === 'cola' && <>
       {solicitudes.length > 0 && (
         <div style={{ marginTop: 16, padding: '12px 16px', borderRadius: 8, background: 'var(--danger-soft, #fdecea)', border: '1px solid var(--danger, #c0392b)', fontSize: 13, color: 'var(--ink-2)' }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>
@@ -398,6 +539,8 @@ function AdminTroqueles() {
           </>
         )}
       </Section>
+
+      </>}
 
       {showNueva && (
         <NuevaTareaTroquelModal
