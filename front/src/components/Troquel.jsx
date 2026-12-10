@@ -294,6 +294,7 @@ export function ModeloTroquelGestion({ ordenId, orden, onSaved, onOrdenSaved }) 
 const EMPTY_FORMATO = {
   cuchilla_cm: 0, cuchilla_tipo: '', cuchilla_puntos: '',
   grafa_cm: 0, grafa_puntos: '', grafa_altura: '',
+  medio_corte_cm: 0,
   ch_cm: 0, ch_medida: '',
   perforados: [{ medida: '', cm: 0 }],
   observaciones: '',
@@ -476,6 +477,9 @@ export function FormatoCuchillasForm({ ordenId, onCreated, formato, onUpdated, o
               Altura {GRAFA_3PT_ALTURA} mm · Espesor {PUNTOS_SPECS['3'].espesor} mm
             </SpecHint>
           )}
+        </FieldGroup>
+        <FieldGroup title="Medio corte">
+          <Field label="cm" w={90}><NumField placeholder="0" value={form.medio_corte_cm} onChange={v => set('medio_corte_cm', v)} /></Field>
         </FieldGroup>
       </div>
 
@@ -737,7 +741,7 @@ export function FormatosCuchillasHistory({ formatos, loading, onEdit, showOrden 
     )
   }
 
-  const headers = ['Fecha / Hora', 'Estado', 'Operador', 'Cuchilla', 'Desperdicio', 'Total', 'Grafa', 'Caucho', 'Puntos', 'ch / sac / perfo / gan', 'Observaciones']
+  const headers = ['Fecha / Hora', 'Estado', 'Operador', 'Cuchilla', 'Desperdicio', 'Total', 'Grafa', 'Medio corte', 'Caucho', 'Puntos', 'ch / sac / perfo / gan', 'Observaciones']
   if (showOrden) headers.unshift('OP #', 'Cliente')
   if (onEdit) headers.push('')
 
@@ -823,6 +827,7 @@ export function FormatosCuchillasHistory({ formatos, loading, onEdit, showOrden 
                 <td style={{ padding: '8px 12px', fontSize: 12 }}>{desperdicio}</td>
                 <td style={{ padding: '8px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>{totalCuchilla > 0 ? `${fmtNum(totalCuchilla, 2)} cm` : '—'}</td>
                 <td style={{ padding: '8px 12px' }}>{fmtNum(f.grafa_cm, 2)}</td>
+                <td style={{ padding: '8px 12px' }}>{fmtNum(f.medio_corte_cm, 2)}</td>
                 <td style={{ padding: '8px 12px', fontSize: 12, whiteSpace: 'nowrap' }}>{caucho}</td>
                 <td style={{ padding: '8px 12px', fontSize: 12 }}>{puntos}</td>
                 <td style={{ padding: '8px 12px', fontSize: 12 }}>{chSacGan}</td>

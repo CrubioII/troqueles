@@ -722,6 +722,8 @@ class FormatoCuchillas(models.Model):
     grafa_cm = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     grafa_puntos = models.CharField(max_length=1, choices=PUNTOS_CHOICES, blank=True, default="")
     grafa_altura = models.CharField(max_length=5, choices=GRAFA_ALTURA_CHOICES, blank=True, default="")
+    # Medio corte: item aparte de la grafa (puede ir con o sin grafa), solo cm.
+    medio_corte_cm = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     ch_cm = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     ch_medida = models.CharField(max_length=10, choices=CH_MEDIDA_CHOICES, blank=True, default="")
     sac_cm = models.DecimalField(max_digits=10, decimal_places=2, default=0)

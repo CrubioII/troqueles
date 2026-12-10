@@ -211,6 +211,8 @@ def _build_costos_seed(formato, precios=None):
         if formato.grafa_altura:
             partes.append(f"altura {formato.grafa_altura} mm")
         add("grafa", "Grafa", " · ".join(partes), "cm", formato.grafa_cm)
+    if float(formato.medio_corte_cm or 0) > 0:
+        add("medio_corte", "Medio corte", "", "cm", formato.medio_corte_cm)
     if float(formato.ch_cm or 0) > 0:
         add("ch", "CH", formato.ch_medida, "cm", formato.ch_cm)
     sacabocados = formato.sacabocados or []
@@ -971,7 +973,7 @@ def _tras_corregir_cantidad(registro, op):
 ORIGEN_VISTA_PREVIA = "vista_previa_remision"
 _OTROS_RE = re.compile(r"otros(_\d+)?")
 # Die-form fields behind each printed consumption line (`key` of _build_costos_seed).
-_CONSUMO_CAMPO = {"cuchilla": "cuchilla_cm", "grafa": "grafa_cm", "ch": "ch_cm"}
+_CONSUMO_CAMPO = {"cuchilla": "cuchilla_cm", "grafa": "grafa_cm", "medio_corte": "medio_corte_cm", "ch": "ch_cm"}
 _CONSUMO_LISTA = {
     "caucho": ("cauchos", "cm"),
     "sacabocados": ("sacabocados", "cantidad"),

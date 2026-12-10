@@ -692,7 +692,7 @@ class FormatoCuchillasSerializer(serializers.ModelSerializer):
         fields = [
             "id", "orden", "orden_numero", "cliente_nombre", "fecha_entrega", "referencia",
             "cuchilla_cm", "cuchilla_tipo", "cuchilla_puntos",
-            "grafa_cm", "grafa_puntos", "grafa_altura",
+            "grafa_cm", "grafa_puntos", "grafa_altura", "medio_corte_cm",
             "ch_cm", "ch_medida", "sac_cm", "sac_medida", "sac_cantidad", "sacabocados", "perfo_cm", "perfo_medida", "perforados",
             "desperdicio_cm", "madera", "cauchos", "gan", "gan_legacy", "observaciones",
             "dos_puntos", "tres_puntos", "perfo", "ch", "sac", "desperdicio",  # legacy, solo lectura
