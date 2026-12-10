@@ -1256,6 +1256,116 @@ input.input[type="number"]::-webkit-inner-spin-button {
   .troquel-drag-handle { min-width: 36px; min-height: 44px; display: grid !important; place-items: center; }
 }
 
+/* ── Detalle de un registro (panel): centrado en escritorio, pantalla completa en celular ── */
+.detalle-overlay {
+  position: fixed; inset: 0; z-index: 9998; background: rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.detalle-panel {
+  background: var(--surface); border-radius: 12px; width: 100%; max-width: 640px; max-height: 90vh;
+  display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0,0,0,.3); overflow: hidden;
+}
+.detalle-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 16px 18px 12px; border-bottom: 1px solid var(--line);
+}
+.detalle-head h3 { margin: 0; font-size: 16px; font-weight: 750; }
+.detalle-head .sub { margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+.detalle-close { flex: none; min-width: 40px; min-height: 40px; display: grid; place-items: center; }
+.detalle-body { padding: 14px 18px 18px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.detalle-grupo + .detalle-grupo { margin-top: 16px; }
+.detalle-grupo-title {
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--ink-3); margin-bottom: 8px;
+}
+.detalle-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.detalle-item { min-width: 0; }
+.detalle-item.full { grid-column: 1 / -1; }
+.detalle-item .k { font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.detalle-item .v { margin-top: 2px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+.detalle-actions {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface-2);
+}
+
+/* Lista de trabajos registrados: tabla en escritorio, tarjetas en celular/tablet vertical */
+.trabajos-row { cursor: pointer; }
+.trabajos-row:hover td { background: var(--accent-soft, #eef4fd); }
+.trabajos-cards { display: none; }
+.trabajo-card {
+  display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+  padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); cursor: pointer;
+}
+.trabajo-card:active { background: var(--surface-2); }
+.trabajo-card .tipo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.trabajo-card .op { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.trabajo-card .cliente { margin-top: 10px; font-size: 16px; font-weight: 700; line-height: 1.25; }
+.trabajo-card .ref { margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+.trabajo-card .foot {
+  margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  font-size: 12px; color: var(--ink-3);
+}
+.trabajo-card .foot .cant { color: var(--ink-1); font-weight: 650; }
+.trabajo-card .chev { margin-left: auto; font-size: 20px; line-height: 1; color: var(--ink-3); }
+
+/* Tipo de trabajo: el dato principal de Troqueladora (color de la estación) */
+.tipo-badge {
+  display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 800; letter-spacing: .01em; white-space: nowrap;
+  background: #DCEFE3; color: #1F5E43; border: 1px solid #A9D5BA;
+}
+.tipo-badge.sm { padding: 2px 9px; font-size: 12px; font-weight: 700; }
+.tipo-badge.vacio { background: transparent; color: var(--ink-3); border: 1px dashed var(--line); font-weight: 600; }
+
+/* Encabezado del detalle de un registro */
+.detalle-hero {
+  margin: -2px 0 18px; padding: 16px; border-radius: 12px;
+  background: #F1F8F3; border: 1px solid #D3E9DB;
+}
+.detalle-hero .hero-label { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #2E7D5B; }
+.detalle-hero .hero-tipo { margin-top: 2px; font-size: 26px; font-weight: 800; line-height: 1.15; color: #1F5E43; }
+.detalle-hero .hero-tipo.vacio { font-size: 18px; font-weight: 600; color: var(--ink-3); font-style: italic; }
+.detalle-hero .hero-cliente { margin-top: 12px; font-size: 17px; font-weight: 700; }
+.detalle-hero .hero-ref { margin-top: 1px; font-size: 14px; color: var(--ink-2); }
+.detalle-hero .hero-stats {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid #D3E9DB;
+  display: flex; flex-wrap: wrap; gap: 8px 24px;
+}
+.detalle-hero .stat .n { font-family: 'JetBrains Mono', monospace; font-size: 22px; font-weight: 800; line-height: 1.1; }
+.detalle-hero .stat .n.muted { color: var(--ink-3); }
+.detalle-hero .stat.falta .n { color: var(--danger, #c0392b); }
+.detalle-hero .stat .l { margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.detalle-item .v.vacio { color: var(--ink-3); font-weight: 500; font-style: italic; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .trabajos-table { display: none; }
+  .trabajos-cards { display: block; }
+}
+@media (max-width: 640px) {
+  .detalle-overlay { padding: 0; align-items: stretch; }
+  .detalle-panel { max-width: none; max-height: none; height: 100%; border-radius: 0; }
+  .detalle-head { padding: 12px 14px 10px; position: sticky; top: 0; background: var(--surface); }
+  .detalle-body { padding: 12px 14px 20px; flex: 1; }
+  /* Celular: cada grupo es una tarjeta con filas etiqueta | valor */
+  .detalle-grid {
+    grid-template-columns: minmax(0, 1fr); gap: 0;
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface);
+  }
+  .detalle-item {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    padding: 11px 14px; border-bottom: 1px solid var(--line);
+  }
+  .detalle-item:last-child { border-bottom: 0; }
+  .detalle-item .k { flex: none; font-size: 13px; font-weight: 500; }
+  .detalle-item .v { margin-top: 0; text-align: right; font-size: 14px; }
+  .detalle-item.full, .detalle-item.sin-k { display: block; }
+  .detalle-item.full .v, .detalle-item.sin-k .v { text-align: left; margin-top: 4px; }
+  .detalle-item.sin-k .v { margin-top: 0; }
+  .detalle-hero .hero-tipo { font-size: 24px; }
+  .detalle-actions { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .detalle-actions .btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+}
+
 /* ── Print isolation ── */
 @page { size: A4; margin: 12mm 15mm; }
 

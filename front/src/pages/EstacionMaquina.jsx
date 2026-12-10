@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { fmtNum, ESTACIONES_CONFIG, LibreBadge } from '../components/core'
 import { Icon } from '../components/Icons'
-import { RegistroProcesoForm, RegistroProcesoHistory } from '../components/RegistroProceso'
+import { RegistroProcesoForm, RegistroProcesoHistory, TrabajosRegistrados } from '../components/RegistroProceso'
 import { getOrdenesEstacion, getRegistrosProceso, setEstacionPrioridades } from '../api'
 import { useSyncPolling } from '../lib/useSyncPolling'
 import { useDragOrder } from '../hooks/useDragOrder'
@@ -78,8 +78,13 @@ export default function EstacionMaquina({ estacion, estaciones, embedded = false
   const idsKey = ids.join(',')
   const combinado = ids.length > 1
   const cfg = combinado ? ESTACIONES_CONFIG.guillotina_central : ESTACIONES_CONFIG[estacion]
+  // Troqueladora: list of registered jobs (date, client, reference, job type)
+  // with a full detail on tap. It is the Admin's main view — he reviews, he
+  // doesn't register (the "+ Registro libre" button stays just in case).
+  const vistaTrabajos = !combinado && estacion === 'troqueladora'
+  const tabInicial = vistaTrabajos && isAdmin ? 'historial' : 'pendientes'
 
-  const [tab, setTab] = useState('pendientes')
+  const [tab, setTab] = useState(tabInicial)
   const [lista, setLista] = useState([])
   const [loadingLista, setLoadingLista] = useState(true)
   const [busqueda, setBusqueda] = useState('')
@@ -120,7 +125,7 @@ export default function EstacionMaquina({ estacion, estaciones, embedded = false
 
   // Al cambiar de estación (misma pantalla, otra ruta) se reinicia todo.
   useEffect(() => {
-    setTab('pendientes'); setOrden(null); setBusqueda(''); setAviso(null); setLibreAbierto(false)
+    setTab(tabInicial); setOrden(null); setBusqueda(''); setAviso(null); setLibreAbierto(false)
     setLibreEstacion(ids[0])
     loadLista()
   }, [idsKey])
@@ -265,7 +270,12 @@ export default function EstacionMaquina({ estacion, estaciones, embedded = false
         ) : (
           <>
             <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-              {[['pendientes', 'En cola'], ['historial', 'Historial']].map(([id, label]) => (
+              {(vistaTrabajos
+                ? (isAdmin
+                    ? [['historial', 'Trabajos registrados'], ['pendientes', 'En cola']]
+                    : [['pendientes', 'En cola'], ['historial', 'Trabajos registrados']])
+                : [['pendientes', 'En cola'], ['historial', 'Historial']]
+              ).map(([id, label]) => (
                 <button
                   key={id}
                   className={'btn' + (tab === id ? ' primary' : '')}
@@ -382,22 +392,38 @@ export default function EstacionMaquina({ estacion, estaciones, embedded = false
               </Section>
             ) : (
               <Section
-                title={`Registros de ${cfg.label}`}
+                title={vistaTrabajos ? `Trabajos registrados en ${cfg.label}` : `Registros de ${cfg.label}`}
                 actions={
                   <input
                     className="input"
                     style={{ maxWidth: 240 }}
-                    placeholder="Buscar OP, cliente u operador…"
+                    placeholder={vistaTrabajos ? 'Buscar OP, cliente, referencia u operador…' : 'Buscar OP, cliente u operador…'}
                     value={busquedaHist}
                     onChange={e => setBusquedaHist(e.target.value)}
                   />
                 }
               >
-                <RegistroProcesoHistory
-                  registros={historial}
-                  loading={loadingHist && historial.length === 0}
-                  onAnulado={() => { loadHistorial(); loadLista(true) }}
-                />
+                {vistaTrabajos ? (
+                  <>
+                    <div style={{ padding: '8px 16px', borderBottom: '1px solid var(--line)', fontSize: 12, color: 'var(--ink-3)' }}>
+                      Toca un trabajo para ver todo lo que registró el operador{isAdmin ? '.' : ' y, si es tuyo, editarlo.'}
+                    </div>
+                    <TrabajosRegistrados
+                      registros={historial}
+                      loading={loadingHist && historial.length === 0}
+                      onCambio={({ registro, anulado }) => {
+                        if (anulado) { loadHistorial(1); loadLista(true); return }
+                        setHistorial(prev => prev.map(x => (x.id === registro.id ? registro : x)))
+                      }}
+                    />
+                  </>
+                ) : (
+                  <RegistroProcesoHistory
+                    registros={historial}
+                    loading={loadingHist && historial.length === 0}
+                    onAnulado={() => { loadHistorial(); loadLista(true) }}
+                  />
+                )}
                 <ScrollInfinito shown={historial.length} page={histPage} count={histCount} loading={loadingHist} onPage={setHistPage} noun="registros" />
               </Section>
             )}

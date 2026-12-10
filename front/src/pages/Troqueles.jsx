@@ -7,8 +7,9 @@ import { Icon } from '../components/Icons'
 import { useAutosave } from '../hooks/useAutosave'
 import {
   FormatosCuchillasHistory, FormatoCuchillasForm, ModeloViewer,
-  NuevaTareaTroquelModal, EstadoFormatoBadge,
+  NuevaTareaTroquelModal, EstadoFormatoBadge, FormatoCuchillasDetalle,
 } from '../components/Troquel'
+import DetalleSheet from '../components/DetalleSheet'
 import {
   getOrdenesTodas, deleteOrden, getFormatosCuchillas, getFormatosCuchillasPagina, getOrdenesPendientes,
   getOrdenProduccion, getTroquelModelo,
@@ -141,6 +142,8 @@ function AdminHistorial() {
       .finally(() => { if (r === req.current) setLoading(false) })
   }, [page, busquedaDeb])
 
+  const abiertoF = items.find(f => f.id === abierto) || null
+
   const dias = useMemo(() => {
     const grupos = []
     for (const f of items) {
@@ -183,48 +186,68 @@ function AdminHistorial() {
             <span>{fmtDiaHistorial(dia.fecha)}</span>
             <span style={{ color: 'var(--ink-3)', fontWeight: 500 }}>{dia.items.length} {dia.items.length === 1 ? 'registro' : 'registros'}</span>
           </div>
-          <div className="table-scroll">
+          <div className="table-scroll trabajos-table">
             <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
               <thead>
-                <tr>{['Hora', 'Cliente', 'Referencia', 'OP #', 'Hecho por', 'Estado'].map((h, i) => <th key={i} style={th}>{h}</th>)}</tr>
+                <tr>{['Hora', 'Cliente', 'Referencia', 'OP #', 'Hecho por', 'Estado', ''].map((h, i) => <th key={i} style={th}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {dia.items.map(f => (
-                  <FilaHistorial key={f.id} f={f} abierto={abierto === f.id} onToggle={() => setAbierto(abierto === f.id ? null : f.id)} />
+                  <FilaHistorial key={f.id} f={f} onOpen={() => setAbierto(f.id)} />
                 ))}
               </tbody>
             </table>
           </div>
+          <div className="trabajos-cards">
+            {dia.items.map(f => <TarjetaHistorial key={f.id} f={f} onOpen={() => setAbierto(f.id)} />)}
+          </div>
         </div>
       ))}
       <ScrollInfinito shown={items.length} page={page} count={count} loading={loading} onPage={setPage} noun="registros" />
+      {abiertoF && (
+        <DetalleSheet
+          title={`Formato de cuchillas · ${abiertoF.orden_numero || ''}`}
+          subtitle={`${abiertoF.cliente_nombre || '—'} · ${fmtDiaHistorial(abiertoF.fecha_hora)}, ${fmtHoraHistorial(abiertoF.fecha_hora)}`}
+          onClose={() => setAbierto(null)}
+        >
+          <FormatoCuchillasDetalle f={abiertoF} />
+        </DetalleSheet>
+      )}
     </Section>
   )
 }
 
-function FilaHistorial({ f, abierto, onToggle }) {
+function FilaHistorial({ f, onOpen }) {
   const td = { padding: '9px 12px', fontSize: 12 }
   return (
-    <>
-      <tr onClick={onToggle} style={{ borderBottom: '1px solid var(--line)', cursor: 'pointer', background: abierto ? 'var(--accent-soft, #eef4fd)' : undefined }} title="Clic para ver todos los puntos">
-        <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmtHoraHistorial(f.fecha_hora)}</td>
-        <td style={{ ...td, fontWeight: 650 }}>{f.cliente_nombre || '—'}</td>
-        <td style={{ ...td, color: 'var(--ink-2)' }}>{f.referencia || '—'}</td>
-        <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700 }}>{f.orden_numero || '—'}</td>
-        <td style={{ ...td, fontWeight: 600 }}>{f.operador_username || '—'}</td>
-        <td style={td}><EstadoFormatoBadge estado={f.estado} /></td>
-      </tr>
-      {abierto && (
-        <tr>
-          <td colSpan={6} style={{ padding: 0, background: 'var(--surface)' }}>
-            <FormatosCuchillasHistory formatos={[f]} showOrden />
-            {f.observaciones && (
-              <div style={{ padding: '4px 16px 12px', fontSize: 12, color: 'var(--ink-2)' }}><strong>Observaciones:</strong> {f.observaciones}</div>
-            )}
-          </td>
-        </tr>
-      )}
-    </>
+    <tr className="trabajos-row" onClick={onOpen} style={{ borderBottom: '1px solid var(--line)' }} title="Clic para ver todo el detalle">
+      <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmtHoraHistorial(f.fecha_hora)}</td>
+      <td style={{ ...td, fontWeight: 650 }}>{f.cliente_nombre || '—'}</td>
+      <td style={{ ...td, color: 'var(--ink-2)' }}>{f.referencia || '—'}</td>
+      <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700 }}>{f.orden_numero || '—'}</td>
+      <td style={{ ...td, fontWeight: 600 }}>{f.operador_username || '—'}</td>
+      <td style={td}><EstadoFormatoBadge estado={f.estado} /></td>
+      <td style={{ ...td, textAlign: 'right', color: 'var(--ink-3)' }}>›</td>
+    </tr>
+  )
+}
+
+// Same row as a card, for phones (.trabajos-cards).
+function TarjetaHistorial({ f, onOpen }) {
+  return (
+    <button type="button" className="trabajo-card" onClick={onOpen}>
+      <div className="tipo-row">
+        <EstadoFormatoBadge estado={f.estado} />
+        <span className="op">{f.orden_numero || '—'}</span>
+      </div>
+      <div className="cliente">{f.cliente_nombre || '—'}</div>
+      <div className="ref">{f.referencia || 'Sin referencia'}</div>
+      <div className="foot">
+        <span className="cant">{fmtHoraHistorial(f.fecha_hora)}</span>
+        {f.operador_username && <span>· {f.operador_username}</span>}
+        <span className="chev">›</span>
+      </div>
+    </button>
   )
 }
 

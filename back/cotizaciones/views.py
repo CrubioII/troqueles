@@ -3507,8 +3507,9 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
     """Registros de las máquinas de la cadena (impresora → … → troqueladora).
 
     Listar/crear: cualquier autenticado (Operador). Corregir (editar/anular) un
-    registro ya enviado: solo el jefe de producción o el Admin — el Operador no
-    puede tocar ni los suyos. Eliminar en crudo: admin.
+    registro ya enviado: el jefe de producción o el Admin. Única excepción: en
+    Troqueladora el Operador edita (no anula) los suyos — ver
+    roles.puede_editar_registro. Eliminar en crudo: admin.
     Crear un registro cierra el OpProceso correspondiente y la OP pasa sola a la
     cola de la estación siguiente.
     """
@@ -3798,8 +3799,11 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
         return self._corregir(request, partial=True)
 
     def _corregir(self, request, partial):
-        _require_corregir_registros(request)
         registro = self.get_object()
+        if not roles.puede_editar_registro(request.user, registro):
+            raise PermissionDenied(
+                "Solo el jefe de producción o el administrador pueden corregir registros ya enviados."
+            )
         op = registro.orden
         if request.user.is_staff:
             data = request.data

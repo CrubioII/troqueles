@@ -109,3 +109,47 @@ class JefeProduccionTestCase(TestCase):
         resp = self.c_admin.patch(f"/api/registros-proceso/{rid}/", {"monto_cobrado": 1234}, format="json")
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assertEqual(RegistroProceso.objects.get(pk=rid).monto_cobrado, 1234)
+
+
+class OperadorEditaSuRegistroTroqueladoraTestCase(TestCase):
+    """Troqueladora exception: a plain Operador may edit (never undo) his own
+    submitted record there — not someone else's, not at other stations."""
+
+    def setUp(self):
+        self.u_op = User.objects.create_user("op_troq", password="x")
+        PerfilOperador.objects.create(user=self.u_op, es_estaciones=True)
+        self.u_otro = User.objects.create_user("op2_troq", password="x")
+        PerfilOperador.objects.create(user=self.u_otro, es_estaciones=True)
+        self.c_op = _api(self.u_op)
+        self.c_otro = _api(self.u_otro)
+        self.cliente = Cliente.objects.create(nombre="Cliente Troq", email="t@test.com")
+
+    def _libre(self, c, estacion="troqueladora", proceso_id="troquelado", **extra):
+        resp = c.post("/api/registros-proceso/libre/", {
+            "estacion": estacion, "proceso_id": proceso_id, "cliente": self.cliente.id, "referencia": "CAJA",
+            "cantidad_realizada": 500, "procesos_adicionales": [], **extra,
+        }, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return resp.data["id"]
+
+    def test_edita_el_suyo_en_troqueladora(self):
+        rid = self._libre(self.c_op, tipo_trabajo="troquelado")
+        resp = self.c_op.patch(f"/api/registros-proceso/{rid}/", {
+            "observaciones": "Corregido", "material": "Cartulina", "monto_cobrado": 999,
+        }, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        r = RegistroProceso.objects.get(pk=rid)
+        self.assertEqual((r.observaciones, r.material), ("Corregido", "Cartulina"))
+        self.assertIsNone(r.monto_cobrado)
+        # Undoing stays jefe/Admin-only.
+        self.assertEqual(self.c_op.post(f"/api/registros-proceso/{rid}/anular/").status_code, 403)
+
+    def test_no_edita_el_de_otro(self):
+        rid = self._libre(self.c_op, tipo_trabajo="troquelado")
+        resp = self.c_otro.patch(f"/api/registros-proceso/{rid}/", {"observaciones": "x"}, format="json")
+        self.assertEqual(resp.status_code, 403)
+
+    def test_no_edita_el_suyo_en_otra_estacion(self):
+        rid = self._libre(self.c_op, estacion="impresora", proceso_id="impresion", tiro_active=True, tiro_colores_num=4)
+        resp = self.c_op.patch(f"/api/registros-proceso/{rid}/", {"observaciones": "x"}, format="json")
+        self.assertEqual(resp.status_code, 403)

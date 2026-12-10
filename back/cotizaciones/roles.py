@@ -87,6 +87,26 @@ def puede_corregir_registros(user):
     return bool(user.is_staff or es_jefe_produccion(user))
 
 
+# Stations where a plain Operador may still fix his OWN submitted record
+# (work data only — never undo it, never touch someone else's).
+ESTACIONES_EDICION_PROPIA = {"troqueladora"}
+
+
+def puede_editar_registro(user, registro):
+    """Edit one submitted station record: the jefe/Admin any of them; a plain
+    Operador only his own, at a station in ESTACIONES_EDICION_PROPIA that he
+    has access to."""
+    if puede_corregir_registros(user):
+        return True
+    if not getattr(user, "is_authenticated", False):
+        return False
+    return (
+        registro.operador_id == user.id
+        and registro.estacion in ESTACIONES_EDICION_PROPIA
+        and registro.estacion in estaciones_permitidas(user)
+    )
+
+
 def puede_facturacion(user):
     """Facturación module: the accountant (es_contadora) and the Admin."""
     if user.is_staff:

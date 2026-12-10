@@ -8,6 +8,7 @@ import {
   getClientes, createCliente, createOrden, patchOrden,
 } from '../api'
 import { exactClientMatch } from '../lib/clienteDedup'
+import { DetalleGrupo, DetalleItem } from './DetalleSheet'
 
 const asList = (data) => (Array.isArray(data) ? data : (data?.results || []))
 const IMG_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
@@ -855,6 +856,83 @@ export function FormatosCuchillasHistory({ formatos, loading, onEdit, showOrden 
         </tbody>
       </table>
     </div>
+  )
+}
+
+// ────────── Detalle de un formato en vista única (historial Admin) ──────────
+//
+// Lo mismo que la fila ancha de FormatosCuchillasHistory, pero agrupado y en
+// una columna: se lee bien en celular. Va dentro de un DetalleSheet.
+
+const cm2 = (v) => (Number(v) > 0 ? `${fmtNum(v, 2)} cm` : '')
+const medidaTxt = (cm, medida, legacy) => {
+  if (Number(cm) > 0 || medida) return `${fmtNum(cm, 2)} cm${medida ? ` · ${medida}` : ''}`
+  return legacy || ''
+}
+const lineas = (arr) => (arr.length ? arr.join('\n') : '')
+
+export function FormatoCuchillasDetalle({ f }) {
+  const totalCuchilla = (Number(f.cuchilla_cm) || 0) + (Number(f.desperdicio_cm) || 0)
+  const desperdicio = Number(f.desperdicio_cm) > 0 ? cm2(f.desperdicio_cm) : (f.desperdicio || '')
+  const grafaPuntos = f.grafa_puntos
+    ? `${f.grafa_puntos} puntos${f.grafa_altura ? ` · altura ${f.grafa_altura.replace('.', ',')}` : ''}`
+    : ''
+  const puntosLegacy = [f.dos_puntos && '2 puntos', f.tres_puntos && '3 puntos', f.perfo && 'Perfo'].filter(Boolean).join(', ')
+
+  const cauchos = lineas((f.cauchos || []).map(r => `${CAUCHO_TIPO_LABELS[r.tipo] || r.tipo}: ${fmtNum(r.cm, 2)} cm`))
+  let sac = lineas((f.sacabocados || []).map(r => `${SAC_SIZE_LABELS[r.medida] || r.medida} × ${r.cantidad}`))
+  if (!sac) {
+    if (Number(f.sac_cm) > 0) sac = medidaTxt(f.sac_cm, f.sac_medida, f.sac)
+    else if (f.sac_medida) {
+      const tipo = SAC_SIZE_LABELS[f.sac_medida] || f.sac_medida
+      sac = Number(f.sac_cantidad) > 0 ? `${tipo} × ${f.sac_cantidad}` : tipo
+    } else sac = f.sac || ''
+  }
+  const perforados = lineas((f.perforados || []).map(r => medidaTxt(r.cm, r.medida, '')).filter(Boolean))
+    || medidaTxt(f.perfo_cm, f.perfo_medida, '')
+  const gan = lineas((f.gan || []).map(r => `${GAN_TIPO_LABELS[r.tipo] || r.tipo}${r.detalle ? ` (${r.detalle})` : ''} × ${r.cantidad}`))
+    || (f.gan_legacy || '')
+  const ch = medidaTxt(f.ch_cm, f.ch_medida, f.ch)
+  const hayAccesorios = !!(cauchos || sac || perforados || gan || ch)
+
+  return (
+    <>
+      <DetalleGrupo title="Trabajo">
+        <DetalleItem k="Cliente" v={f.cliente_nombre} always />
+        <DetalleItem k="Referencia" v={f.referencia} always />
+        <DetalleItem k="OP #" v={f.orden_numero} always />
+        <DetalleItem k="Estado" v={<EstadoFormatoBadge estado={f.estado} />} always />
+        <DetalleItem k="Fecha y hora" v={fmtFecha(f.fecha_hora)} always />
+        <DetalleItem k="Hecho por" v={f.operador_username} always />
+      </DetalleGrupo>
+      <DetalleGrupo title="Cuchilla">
+        <DetalleItem k="Cuchilla" v={cm2(f.cuchilla_cm)} always />
+        <DetalleItem k="Desperdicio" v={desperdicio} always />
+        <DetalleItem k="Total cuchilla" v={totalCuchilla > 0 ? `${fmtNum(totalCuchilla, 2)} cm` : ''} always />
+        <DetalleItem k="Tipo de cuchilla" v={CUCHILLA_TIPO_LABELS[f.cuchilla_tipo] || f.cuchilla_tipo} />
+        <DetalleItem k="Puntos cuchilla" v={f.cuchilla_puntos ? `${f.cuchilla_puntos} puntos` : ''} />
+        <DetalleItem k="Puntos (formato anterior)" v={puntosLegacy} />
+      </DetalleGrupo>
+      {(Number(f.grafa_cm) > 0 || grafaPuntos || Number(f.medio_corte_cm) > 0) && (
+        <DetalleGrupo title="Grafa">
+          <DetalleItem k="Grafa" v={cm2(f.grafa_cm)} />
+          <DetalleItem k="Puntos grafa" v={grafaPuntos} />
+          <DetalleItem k="Medio corte" v={cm2(f.medio_corte_cm)} />
+        </DetalleGrupo>
+      )}
+      {hayAccesorios && (
+        <DetalleGrupo title="Caucho y accesorios">
+          <DetalleItem k="Caucho" v={cauchos} />
+          <DetalleItem k="CH" v={ch} />
+          <DetalleItem k="Sacabocados" v={sac} />
+          <DetalleItem k="Perforado" v={perforados} />
+          <DetalleItem k="Ganchos / otros" v={gan} />
+        </DetalleGrupo>
+      )}
+      <DetalleGrupo title="Observaciones">
+        <DetalleItem k="Observaciones del operador" v={f.observaciones} full always />
+      </DetalleGrupo>
+    </>
   )
 }
 

@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext'
 import { puedeCorregirRegistros } from '../lib/accesoProduccion'
 import GroupedIntegerInput from './GroupedIntegerInput'
 import ClientePicker from './ClientePicker'
+import DetalleSheet, { DetalleGrupo, DetalleItem } from './DetalleSheet'
 
 const fmtFecha = (iso) => new Date(iso).toLocaleString('es-CO', {
   day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -737,8 +738,272 @@ export function RegistroProcesoHistory({ registros, loading, showOrden = true, o
   )
 }
 
+// ────────── Trabajos registrados (lista principal de Troqueladora) ──────────
+//
+// Lo que se registró en la estación, una fila por trabajo: fecha y hora,
+// cliente, referencia y tipo de trabajo. Tocar la fila abre el detalle con todo
+// lo que escribió el Operador. Editar: el jefe/Admin cualquiera; el Operador
+// solo los suyos de Troqueladora (roles.puede_editar_registro). Anular: solo
+// jefe/Admin. En celular la tabla se vuelve tarjetas (.trabajos-cards).
+
+const ESTACIONES_EDICION_PROPIA = ['troqueladora']
+
+const tipoTrabajoTxt = (r) => (r.tipo_trabajo
+  ? (r.tipo_trabajo === 'otro' ? (r.tipo_trabajo_otro || 'Otro') : (r.tipo_trabajo_label || r.tipo_trabajo))
+  : '')
+const tamanoTxt = (r) => (r.tamano === 'otro' ? (r.tamano_otro || 'Otro') : (r.tamano_label || ''))
+const ladoTxt = (r, prefix, conColores) => {
+  if (!r[`${prefix}_active`]) return ''
+  if (!conColores) return 'Sí'
+  const n = r[`${prefix}_colores_num`]
+  const desc = r[`${prefix}_colores_desc`]
+  return [n ? `${n} tinta${n === 1 ? '' : 's'}` : 'Sí', desc].filter(Boolean).join(' — ')
+}
+const laminadoTxt = (r) => {
+  if (!r.tipo_laminado) return ''
+  const tipo = TIPOS_LAMINADO_REGISTRO.find(t => t.id === r.tipo_laminado)?.label || r.tipo_laminado
+  if (r.tipo_laminado !== 'metalizado' || !r.tipo_metalizado) return tipo
+  const color = r.tipo_metalizado === 'otros'
+    ? (r.tipo_metalizado_otro || 'Otros')
+    : (TIPOS_METALIZADO_REGISTRO.find(t => t.id === r.tipo_metalizado)?.label || r.tipo_metalizado)
+  return `${tipo} (${color})`
+}
+
+function puedeEditarRegistro(user, r) {
+  if (puedeCorregirRegistros(user)) return true
+  return !!user && r.operador_username === user.username && ESTACIONES_EDICION_PROPIA.includes(r.estacion)
+}
+
+// El dato que más importa en Troqueladora: qué trabajo se hizo.
+function TipoTrabajoBadge({ r, small }) {
+  const txt = tipoTrabajoTxt(r)
+  return (
+    <span className={'tipo-badge' + (small ? ' sm' : '') + (txt ? '' : ' vacio')}>
+      {txt || 'Sin tipo de trabajo'}
+    </span>
+  )
+}
+
+function FaltanteTag({ r }) {
+  if (!r.faltante) return null
+  return (
+    <span title={`Esperadas: ${fmtNum(r.cantidad_esperada)}`} style={{
+      marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 5px', borderRadius: 4,
+      background: 'var(--danger-soft, #fdecea)', color: 'var(--danger, #c0392b)',
+    }}>
+      −{fmtNum(r.cantidad_esperada - r.cantidad_realizada)}
+    </span>
+  )
+}
+
+export function TrabajosRegistrados({ registros, loading, onCambio }) {
+  const [abiertoId, setAbiertoId] = useState(null)
+  const abierto = registros.find(r => r.id === abiertoId) || null
+
+  if (loading) {
+    return <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)' }}>Cargando…</div>
+  }
+  if (!registros.length) {
+    return <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)' }}>Sin trabajos registrados todavía</div>
+  }
+
+  const th = {
+    padding: '10px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase',
+    letterSpacing: '0.04em', color: 'var(--ink-3)', background: 'var(--surface-2)', whiteSpace: 'nowrap',
+  }
+  const td = { padding: '10px 12px', fontSize: 13 }
+
+  return (
+    <>
+      <div className="table-scroll trabajos-table">
+        <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ borderBottom: '2px solid var(--line)' }}>
+              {['Fecha / Hora', 'Cliente', 'Referencia', 'Tipo de trabajo', 'OP #', 'Cantidad', 'Operador', ''].map((h, i) => (
+                <th key={i} style={th}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {registros.map((r, idx) => (
+              <tr
+                key={r.id}
+                className="trabajos-row"
+                title="Clic para ver todo el detalle"
+                onClick={() => setAbiertoId(r.id)}
+                style={{ borderBottom: '1px solid var(--line)', background: idx % 2 === 0 ? 'var(--surface)' : 'var(--surface-2)' }}
+              >
+                <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>{fmtFecha(r.fecha_hora)}</td>
+                <td style={{ ...td, fontWeight: 650 }}>{r.orden_cliente || '—'}</td>
+                <td style={{ ...td, color: 'var(--ink-2)' }}>{r.orden_referencia || '—'}</td>
+                <td style={td}><TipoTrabajoBadge r={r} small /></td>
+                <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, fontSize: 12, whiteSpace: 'nowrap' }}>{r.orden_numero}</td>
+                <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontSize: 12, whiteSpace: 'nowrap' }}>
+                  {fmtNum(r.cantidad_realizada)}<FaltanteTag r={r} />
+                </td>
+                <td style={{ ...td, fontSize: 12, color: 'var(--ink-2)' }}>{r.operador_username || '—'}</td>
+                <td style={{ ...td, textAlign: 'right', color: 'var(--ink-3)' }}>›</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="trabajos-cards">
+        {registros.map(r => (
+          <button key={r.id} type="button" className="trabajo-card" onClick={() => setAbiertoId(r.id)}>
+            <div className="tipo-row">
+              <TipoTrabajoBadge r={r} />
+              <span className="op">{r.orden_numero}</span>
+            </div>
+            <div className="cliente">{r.orden_cliente || '—'}</div>
+            <div className="ref">{r.orden_referencia || 'Sin referencia'}</div>
+            <div className="foot">
+              <span>{fmtFecha(r.fecha_hora)}</span>
+              <span className="cant">{fmtNum(r.cantidad_realizada)} und.<FaltanteTag r={r} /></span>
+              {r.operador_username && <span>· {r.operador_username}</span>}
+              <span className="chev">›</span>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {abierto && (
+        <RegistroDetalle
+          registro={abierto}
+          onClose={() => setAbiertoId(null)}
+          onCambio={(cambio) => { if (cambio.anulado) setAbiertoId(null); onCambio && onCambio(cambio) }}
+        />
+      )}
+    </>
+  )
+}
+
+// Todo lo que escribió el Operador en un registro, en una vista única.
+// `onCambio({ registro, anulado })`: tras editar (el detalle sigue abierto con
+// los datos nuevos) o anular (el registro ya no está).
+export function RegistroDetalle({ registro, onClose, onCambio }) {
+  const { user } = useAuth()
+  const [r, setR] = useState(registro)
+  const [editando, setEditando] = useState(false)
+  const [confirmAnular, setConfirmAnular] = useState(false)
+  const [anulando, setAnulando] = useState(false)
+  const [error, setError] = useState(null)
+  useEffect(() => { setR(registro) }, [registro])
+
+  const campos = ESTACIONES_CONFIG[r.estacion]?.campos || []
+  const edita = puedeEditarRegistro(user, r)
+  const anula = puedeCorregirRegistros(user)
+
+  const anular = async () => {
+    setAnulando(true)
+    setError(null)
+    try {
+      await anularRegistroProceso(r.id)
+      onCambio && onCambio({ registro: r, anulado: true })
+    } catch (e) {
+      setError(e.message)
+      setAnulando(false)
+    }
+  }
+
+  return (
+    <>
+      <DetalleSheet
+        title={`${r.orden_numero} · ${r.estacion_label || r.proceso_label}`}
+        subtitle={`Registrado por ${r.operador_username || '—'} el ${fmtFecha(r.fecha_hora)}`}
+        onClose={editando ? () => {} : onClose}
+        actions={(edita || anula) ? (
+          <>
+            {anula && (
+              <button
+                type="button"
+                className={'btn' + (confirmAnular ? ' danger' : '')}
+                disabled={anulando}
+                onClick={() => (confirmAnular ? anular() : setConfirmAnular(true))}
+              >
+                {anulando ? 'Anulando…' : (confirmAnular ? '¿Seguro? Anular' : 'Anular')}
+              </button>
+            )}
+            {edita && (
+              <button type="button" className="btn primary" onClick={() => { setError(null); setEditando(true) }}>
+                Editar
+              </button>
+            )}
+          </>
+        ) : null}
+      >
+        {error && <div style={{ marginBottom: 12, color: 'var(--danger, #c0392b)', fontSize: 13 }}>{error}</div>}
+
+        <div className="detalle-hero">
+          {campos.includes('tipoTrabajo') && (
+            <>
+              <div className="hero-label">Tipo de trabajo</div>
+              <div className={'hero-tipo' + (tipoTrabajoTxt(r) ? '' : ' vacio')}>{tipoTrabajoTxt(r) || 'Sin registrar'}</div>
+            </>
+          )}
+          <div className="hero-cliente">{r.orden_cliente || '—'}</div>
+          <div className="hero-ref">{r.orden_referencia || 'Sin referencia'}</div>
+          <div className="hero-stats">
+            <div className="stat">
+              <div className="n">{fmtNum(r.cantidad_realizada)}</div>
+              <div className="l">Realizadas</div>
+            </div>
+            {r.cantidad_esperada != null && (
+              <div className="stat">
+                <div className="n muted">{fmtNum(r.cantidad_esperada)}</div>
+                <div className="l">Esperadas</div>
+              </div>
+            )}
+            {r.faltante && (
+              <div className="stat falta">
+                <div className="n">−{fmtNum(r.cantidad_esperada - r.cantidad_realizada)}</div>
+                <div className="l">Faltante</div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <DetalleGrupo title="Datos de la máquina">
+          {campos.includes('tamano') && <DetalleItem k="Tamaño" v={tamanoTxt(r)} always />}
+          {campos.includes('material') && <DetalleItem k="Material" v={r.material} always />}
+          {campos.includes('colores') && <DetalleItem k="Tiro" v={ladoTxt(r, 'tiro', true) || 'No'} always />}
+          {campos.includes('colores') && <DetalleItem k="Retiro" v={ladoTxt(r, 'retiro', true) || 'No'} always />}
+          {campos.includes('lado') && <DetalleItem k="Tiro" v={ladoTxt(r, 'tiro', false) || 'No'} always />}
+          {campos.includes('lado') && <DetalleItem k="Retiro" v={ladoTxt(r, 'retiro', false) || 'No'} always />}
+          {campos.includes('laminado') && <DetalleItem k="Laminado" v={laminadoTxt(r)} always />}
+        </DetalleGrupo>
+
+        <DetalleGrupo title="Observaciones">
+          <DetalleItem k="" v={r.observaciones} full always vacioTxt="El operador no dejó observaciones" />
+        </DetalleGrupo>
+
+        <DetalleGrupo title="Registro">
+          <DetalleItem k="OP #" v={<>{r.orden_numero}{r.orden_origen === 'registro_libre' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'var(--warn-soft, #fef6e7)', color: 'var(--ink-2)' }}>Registro libre</span>}</>} always />
+          <DetalleItem k="Proceso" v={r.proceso_label} />
+          <DetalleItem k="Fecha y hora" v={fmtFecha(r.fecha_hora)} always />
+          <DetalleItem k="Operador" v={r.operador_username} always />
+        </DetalleGrupo>
+      </DetalleSheet>
+      {editando && (
+        <EditarRegistroModal
+          registro={r}
+          onClose={() => setEditando(false)}
+          onSaved={(actualizado) => {
+            setEditando(false)
+            const nuevo = actualizado || r
+            setR(nuevo)
+            onCambio && onCambio({ registro: nuevo, anulado: false })
+          }}
+        />
+      )}
+    </>
+  )
+}
+
 // ────────── Corrección de un registro ya enviado (jefe de producción) ──────────
 //
+// También el Operador sobre los suyos de Troqueladora (ver TrabajosRegistrados).
 // Solo los datos de trabajo que tecleó el Operador; la OP, la estación y el
 // proceso no se mueven (para eso: anular y volver a registrar).
 function EditarRegistroModal({ registro, onClose, onSaved }) {
@@ -761,13 +1026,13 @@ function EditarRegistroModal({ registro, onClose, onSaved }) {
     setSaving(true)
     setError(null)
     try {
-      await updateRegistroProceso(registro.id, {
+      const actualizado = await updateRegistroProceso(registro.id, {
         ...d,
         cantidad_realizada: cantidad,
         tiro_colores_num: Number(d.tiro_colores_num) || 0,
         retiro_colores_num: Number(d.retiro_colores_num) || 0,
       })
-      onSaved()
+      onSaved(actualizado)
     } catch (e) {
       setError(e.message || 'No se pudo guardar')
       setSaving(false)
