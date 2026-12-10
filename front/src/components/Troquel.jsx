@@ -347,6 +347,7 @@ export function FormatoCuchillasForm({ ordenId, onCreated, formato, onUpdated, o
   const draftIdRef = useRef(formato?.id || null)
   const [draftId, setDraftIdState] = useState(formato?.id || null)
   const setDraftId = (idVal) => { draftIdRef.current = idVal; setDraftIdState(idVal) }
+  const [mostrarMedioCorte, setMostrarMedioCorte] = useState(() => Number(formato?.medio_corte_cm) > 0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [confirming, setConfirming] = useState(false)
@@ -477,9 +478,20 @@ export function FormatoCuchillasForm({ ordenId, onCreated, formato, onUpdated, o
               Altura {GRAFA_3PT_ALTURA} mm · Espesor {PUNTOS_SPECS['3'].espesor} mm
             </SpecHint>
           )}
-        </FieldGroup>
-        <FieldGroup title="Medio corte">
-          <Field label="cm" w={90}><NumField placeholder="0" value={form.medio_corte_cm} onChange={v => set('medio_corte_cm', v)} /></Field>
+          {/* Medio corte: item oculto dentro de la grafa (se usa poco); puede ir con o sin grafa */}
+          {mostrarMedioCorte ? (
+            <>
+              <Field label="Medio corte (cm)" w={120}><NumField placeholder="0" value={form.medio_corte_cm} onChange={v => set('medio_corte_cm', v)} /></Field>
+              <button
+                className="btn sm" style={{ marginBottom: 4 }}
+                onClick={() => { set('medio_corte_cm', 0); setMostrarMedioCorte(false) }}
+              >
+                Quitar
+              </button>
+            </>
+          ) : (
+            <button className="btn sm" style={{ marginBottom: 4 }} onClick={() => setMostrarMedioCorte(true)}>+ Agregar medio corte</button>
+          )}
         </FieldGroup>
       </div>
 
