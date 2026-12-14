@@ -5,7 +5,7 @@ import { useGuardedAction, useGuardedNavigate } from '../context/UnsavedChangesC
 import { Icon } from './Icons'
 import { CampanaNotificaciones } from './Notificaciones'
 import { useNuevaVersion } from '../lib/useNuevaVersion'
-import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeFacturacion, soloFacturacion, puedeAlgunaRemision } from '../lib/accesoProduccion'
+import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeFacturacion, soloFacturacion, puedeAlgunaRemision, puedeCotizar } from '../lib/accesoProduccion'
 
 // `estacion`/`troqueles`/`remisionesGenerales`: qué le exige este link al rol
 // de producción del Operador (ver back/cotizaciones/roles.py). Sin ninguno de
@@ -47,7 +47,7 @@ const NAV_LINKS = [
   {
     label: 'Cotizaciones',
     path: '/cotizaciones',
-    adminOnly: true,
+    cotizaciones: true,
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
         <rect x="3" y="3" width="14" height="18" rx="2" stroke="currentColor" strokeWidth="1.5"/>
@@ -171,10 +171,11 @@ export default function Layout() {
   const isAdmin = user?.role === 'admin'
   const navLinks = NAV_LINKS.filter(l => {
     if (l.facturacion) return puedeFacturacion(user)
+    if (l.cotizaciones) return puedeCotizar(user)
     if (l.produccion) return !soloFacturacion(user)
     return isAdmin || !l.adminOnly
   })
-  const rolLabel = isAdmin ? 'Administrador' : soloFacturacion(user) ? 'Contabilidad' : 'Operador'
+  const rolLabel = isAdmin ? 'Administrador' : soloFacturacion(user) ? 'Contabilidad' : user?.cotizaciones ? 'Comercial' : 'Operador'
   const subLinks = PRODUCCION_SUBLINKS.filter(l => (isAdmin || !l.adminOnly) && puedeLink(l, user))
   const [drawerOpen, setDrawerOpen] = useState(false)
 

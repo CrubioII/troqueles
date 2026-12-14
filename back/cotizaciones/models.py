@@ -1054,6 +1054,9 @@ class PerfilOperador(models.Model):
     es_guillotina = models.BooleanField("Guillotina", default=False)
     # Not a production role: the accountant only works in the Facturación module.
     es_contadora = models.BooleanField("Contadora (módulo Facturación)", default=False)
+    # Not a production role: creates/edits/sends quotes (with prices) and turns
+    # approved ones into OPs. Production access comes from the other flags.
+    es_comercial = models.BooleanField("Comercial (módulo Cotizaciones)", default=False)
     # One level below the Admin: the only Operador who can correct (edit/undo)
     # what other users submitted at the stations. Implies es_general access.
     es_jefe_produccion = models.BooleanField(

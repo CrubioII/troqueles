@@ -9,6 +9,7 @@ import { getCotizacion, getPapeles, createCotizacion, updateCotizacion, cambiarE
 import { crearClienteConGuard } from '../lib/clienteDedup'
 import { isValidEmail } from '../lib/validation'
 import { useAuth } from '../context/AuthContext'
+import { puedeCotizar } from '../lib/accesoProduccion'
 import { buildDefaultProcesos, buildBlankState, docToState, stateToDoc, seedProcesosFromApi, computeCalc } from '../lib/opQuoteShared'
 
 const apiToState = (cot, papelCatalog) => docToState(cot, papelCatalog, 'cot')
@@ -27,7 +28,7 @@ export default function CotizacionEdit() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const puedeEditar = puedeCotizar(user)
   const isNew = id === 'nuevo'
 
   const [d, setData] = useState(() => buildBlankState('cot'))
@@ -370,7 +371,7 @@ export default function CotizacionEdit() {
           <div className="num">2</div>
           <div>
             Producción
-            {d.estado === 'aprobada' && isAdmin && (
+            {d.estado === 'aprobada' && puedeEditar && (
               <button
                 className="btn accent"
                 style={{ marginLeft: 12, fontSize: 11, padding: '2px 10px' }}
@@ -486,7 +487,7 @@ export default function CotizacionEdit() {
         </div>
 
         {/* Sticky right column — Liquidación (admin only) */}
-        {isAdmin && (
+        {puedeEditar && (
           <div className="column-side">
             <LiquidationPanel
                 d={d} set={set} calc={calc} procesos={procesos}

@@ -140,6 +140,11 @@ def _require_corregir_registros(request):
         )
 
 
+def _require_cotizar(request):
+    if not roles.puede_cotizar(request.user):
+        raise PermissionDenied("No tienes acceso al módulo de Cotizaciones.")
+
+
 def _require_estacion(request, estacion_id):
     if estacion_id not in roles.estaciones_permitidas(request.user):
         raise PermissionDenied("No tienes acceso a esta estación.")
@@ -1506,19 +1511,19 @@ class CotizacionViewSet(viewsets.ModelViewSet):
         return CotizacionSerializer
 
     def create(self, request, *args, **kwargs):
-        _require_admin(request)
+        _require_cotizar(request)
         return super().create(request, *args, **kwargs)
 
     def update(self, request, *args, **kwargs):
-        _require_admin(request)
+        _require_cotizar(request)
         return super().update(request, *args, **kwargs)
 
     def partial_update(self, request, *args, **kwargs):
-        _require_admin(request)
+        _require_cotizar(request)
         return super().partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
-        _require_admin(request)
+        _require_cotizar(request)
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"], url_path="duplicar")
@@ -1528,7 +1533,7 @@ class CotizacionViewSet(viewsets.ModelViewSet):
         Permite cotizar el mismo producto con condiciones distintas (p. ej. tarifa
         con o sin suministros del cliente) sin re-digitar todo.
         """
-        _require_admin(request)
+        _require_cotizar(request)
         cot = self.get_object()
         procesos = list(cot.procesos.all())
         with transaction.atomic():
@@ -1549,7 +1554,7 @@ class CotizacionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="enviar")
     def enviar_correo(self, request, pk=None):
         """POST /api/cotizaciones/{id}/enviar/ — envía cotización por correo con PDF adjunto."""
-        _require_admin(request)
+        _require_cotizar(request)
         cot = self.get_object()
         email_destino = request.data.get("email") or (cot.cliente.email if cot.cliente.email else None)
         if not email_destino:
@@ -1598,7 +1603,7 @@ class CotizacionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["patch"], url_path="estado")
     def cambiar_estado(self, request, pk=None):
         """PATCH /api/cotizaciones/{id}/estado/ — cambia solo el estado."""
-        _require_admin(request)
+        _require_cotizar(request)
         cotizacion = self.get_object()
         nuevo = request.data.get("estado")
         opciones = [c[0] for c in Cotizacion.ESTADO_CHOICES]
@@ -1645,7 +1650,7 @@ class CotizacionViewSet(viewsets.ModelViewSet):
         efectivos del cálculo del front; se estampan en los overrides de la OP
         para que queden congelados (independientes de cambios futuros de precios).
         """
-        _require_admin(request)
+        _require_cotizar(request)
         cot = self.get_object()
         if cot.estado != "aprobada":
             return Response({"error": "Solo se puede crear OP desde una cotización aprobada."}, status=409)

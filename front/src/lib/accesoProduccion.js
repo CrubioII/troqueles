@@ -44,3 +44,10 @@ export function soloFacturacion(user) {
   if (!user || user.role === 'admin' || !user.facturacion) return false
   return !(user.estaciones || []).length && !user.troqueles && !user.remisionesGenerales
 }
+
+// Módulo Cotizaciones (crear, editar, enviar, convertir en OP): la comercial
+// (PerfilOperador.es_comercial) y el Admin.
+export function puedeCotizar(user) {
+  if (!user) return false
+  return user.role === 'admin' || !!user.cotizaciones
+}

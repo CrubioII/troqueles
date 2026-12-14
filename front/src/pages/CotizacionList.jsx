@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons'
 import { fmtNum, STATUS_DEFS } from '../components/core'
 import { getCotizaciones, deleteCotizacion, duplicarCotizacion } from '../api'
 import { useAuth } from '../context/AuthContext'
+import { puedeCotizar } from '../lib/accesoProduccion'
 import { useSyncPolling } from '../lib/useSyncPolling'
 
 const TAB_DEFS = [
@@ -42,7 +43,7 @@ function Skeleton() {
 export default function CotizacionList() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const puedeEditar = puedeCotizar(user)
   const [tab, setTab] = useState('cotizaciones')
   const [cotizaciones, setCotizaciones] = useState([])
   const [loading, setLoading] = useState(true)
@@ -162,7 +163,7 @@ export default function CotizacionList() {
           <div className="mod">Cotizaciones</div>
         </div>
         <div className="topbar-right">
-          {isAdmin && (
+          {puedeEditar && (
             <button
               className="btn accent"
               onClick={() => navigate('/cotizaciones/nuevo')}
@@ -331,7 +332,7 @@ export default function CotizacionList() {
                           >
                             Abrir
                           </button>
-                          {isAdmin && (
+                          {puedeEditar && (
                             <button
                               className="btn"
                               style={{ padding: '4px 8px', flexShrink: 0, opacity: duplicating === cot.id ? 0.5 : 1 }}
@@ -343,7 +344,7 @@ export default function CotizacionList() {
                             </button>
                           )}
                           <div style={{ width: 34, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-                            {isAdmin && cot.estado !== 'convertida' && (
+                            {puedeEditar && cot.estado !== 'convertida' && (
                               confirmDelete === cot.id ? (
                                 <div style={{ display: 'flex', gap: 4 }}>
                                   <button

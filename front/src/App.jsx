@@ -23,7 +23,7 @@ import EstacionMaquina from './pages/EstacionMaquina'
 import Login from './pages/Login'
 import Facturacion from './pages/Facturacion'
 import FacturaDetalle from './pages/FacturaDetalle'
-import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeAlgunaRemision, puedeFacturacion, soloFacturacion } from './lib/accesoProduccion'
+import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeAlgunaRemision, puedeFacturacion, soloFacturacion, puedeCotizar } from './lib/accesoProduccion'
 
 function ProtectedRoute({ children }) {
   const { user, ready } = useAuth()
@@ -58,8 +58,8 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
         <Route path="/" element={<AdminRoute><Dashboard /></AdminRoute>} />
-        <Route path="/cotizaciones" element={<AdminRoute><CotizacionList /></AdminRoute>} />
-        <Route path="/cotizaciones/:id" element={<AdminRoute><CotizacionEdit /></AdminRoute>} />
+        <Route path="/cotizaciones" element={<RolRoute check={puedeCotizar}><CotizacionList /></RolRoute>} />
+        <Route path="/cotizaciones/:id" element={<RolRoute check={puedeCotizar}><CotizacionEdit /></RolRoute>} />
         <Route path="/documentos/:id" element={<AdminRoute><DocumentoClienteEdit /></AdminRoute>} />
         {/* Solo General (o Admin): crea y edita OPs directas. La pantalla le
             oculta lo monetario al Operador y el backend le cierra las OPs

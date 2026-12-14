@@ -29,6 +29,8 @@ draft → sent → approved (converts to PO) or rejected
 
 approved quotes read-only, cannot be edited
 
+Comercial role (`PerfilOperador.es_comercial`, roles.puede_cotizar, token claim `cotizaciones`, front lib/accesoProduccion.js puedeCotizar): full Cotizaciones module (create, edit, send, change state, crear_op) with prices, without being Admin. Not a production role — combine with es_general/es_jefe_produccion for Producción. Facturación, Clientes, Admin Remisiones and Inicio stay closed
+
 Production Orders without money (Operador role)
   — Operador creates POs (direct PO or die task), but never sees or writes money: costs, rates, charge modes, paper prices, margin, totals, abono/saldo and payment terms are stripped on read AND ignored on write
   — Single source of truth: OP_CAMPOS_DINERO / OP_CAMPOS_COMERCIALES / PROCESO_EXTRAS_DINERO in serializers.py; UI side is the `showMoney` prop threaded through components/sections.jsx (shared by CotizacionEdit and OrdenEdit — see front/src/lib/opQuoteShared.js)

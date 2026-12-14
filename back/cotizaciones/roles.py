@@ -16,6 +16,9 @@ tiene uno solo, pero nada impide combinarlos):
                      Guillotina (los operadores de planta también cortan).
   es_guillotina   → Guillotina (corte inicial + corte final).
   es_contadora    → módulo Facturación únicamente (no es un rol de producción).
+  es_comercial    → módulo Cotizaciones completo (crear, editar, enviar, convertir
+                     en OP), con precios. No es un rol de producción: se combina
+                     con es_general / es_jefe_produccion para ver Producción.
   es_jefe_produccion → un nivel por debajo del Admin: todo lo de es_general y,
                      además, es el ÚNICO Operador que puede corregir lo que
                      enviaron los demás (editar/anular registros de estación,
@@ -113,6 +116,16 @@ def puede_facturacion(user):
         return True
     perfil = _perfil(user)
     return bool(perfil and perfil.es_contadora)
+
+
+def puede_cotizar(user):
+    """Cotizaciones module (create/edit/send/convert to OP): the comercial and the Admin."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if user.is_staff:
+        return True
+    perfil = _perfil(user)
+    return bool(perfil and perfil.es_comercial)
 
 
 def puede_alguna_remision(user):
