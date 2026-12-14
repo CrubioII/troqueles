@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Navigate } from 'react-router-dom'
 import { Icon } from '../components/Icons'
 import { ProgressBar } from '../components/core'
 import {
   ModeloTroquelGestion,
-  FormatosCuchillasHistory, FormatoCuchillasForm, OrdenCambiosHistory,
+  FormatosCuchillasHistory, FormatoCuchillasForm,
 } from '../components/Troquel'
-import { getOrden, getFormatosCuchillas, getOrdenCambios } from '../api'
+import { getOrden, getFormatosCuchillas } from '../api'
+import OrdenCambiosPanel from '../components/OrdenCambios'
 
 const asList = (data) => (Array.isArray(data) ? data : (data?.results || []))
 
@@ -39,6 +40,13 @@ function Section({ title, children, style, actions }) {
 
 export default function TroquelGestion() {
   const { id } = useParams()
+  // Old links (e.g. the removed /produccion/troqueles/revision queue) land
+  // here with a non-numeric id: send them to the Troqueles screen.
+  if (!/^\d+$/.test(id || '')) return <Navigate to="/produccion/troqueles" replace />
+  return <TroquelGestionOP id={id} />
+}
+
+function TroquelGestionOP({ id }) {
   const navigate = useNavigate()
   const [orden, setOrden] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -46,8 +54,7 @@ export default function TroquelGestion() {
   const [formatos, setFormatos] = useState([])
   const [loadingFormatos, setLoadingFormatos] = useState(false)
   const [editFormato, setEditFormato] = useState(null)   // formato en edición (Admin)
-  const [cambios, setCambios] = useState([])
-  const [loadingCambios, setLoadingCambios] = useState(false)
+  const [cambiosKey, setCambiosKey] = useState(0)
 
   const loadOrden = () =>
     getOrden(id)
@@ -60,16 +67,10 @@ export default function TroquelGestion() {
     getFormatosCuchillas(id)
       .then(d => setFormatos(asList(d)))
       .catch(() => setFormatos([]))
-      .finally(() => setLoadingFormatos(false))
+      .finally(() => { setLoadingFormatos(false); loadCambios() })
   }
 
-  const loadCambios = () => {
-    setLoadingCambios(true)
-    getOrdenCambios(id)
-      .then(d => setCambios(asList(d)))
-      .catch(() => setCambios([]))
-      .finally(() => setLoadingCambios(false))
-  }
+  const loadCambios = () => setCambiosKey(k => k + 1)
 
   useEffect(() => {
     setLoading(true)
@@ -163,9 +164,7 @@ export default function TroquelGestion() {
               )}
             </Section>
 
-            <Section title="Historial de cambios (referencia, entrega, cliente)">
-              <OrdenCambiosHistory cambios={cambios} loading={loadingCambios} />
-            </Section>
+            <OrdenCambiosPanel ordenId={id} refreshKey={cambiosKey} />
           </>
         )}
       </div>

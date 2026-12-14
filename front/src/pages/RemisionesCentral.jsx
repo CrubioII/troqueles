@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext'
 import { useSyncPolling } from '../lib/useSyncPolling'
 import { saveBlob } from '../lib/download'
 import { puedeRemisionesGenerales, puedeCorregirRegistros } from '../lib/accesoProduccion'
+import { confirmar } from '../context/ConfirmContext'
 
 // Producción › Remisiones: one page for every exit — die tasks (Troqueles) and
 // the rest of the production (it replaced Producción General). Same rules:
@@ -167,7 +168,7 @@ function Historial() {
   }
 
   const devolver = async (rem) => {
-    if (!window.confirm(`¿Devolver ${rem.numero}?\n\nSus OPs vuelven a la lista «Por remisionar» y podrás generarla de nuevo.`)) return
+    if (!(await confirmar({ title: `¿Devolver ${rem.numero}?`, message: 'Sus OPs vuelven a la lista «Por remisionar» y podrás generarla de nuevo.', confirmLabel: 'Devolver' }))) return
     setBusy(rem.id); setError(null)
     try { await devolverRemisionOperador(rem.id); cargar() } catch (e) { setError(e?.message || 'No se pudo devolver') } finally { setBusy(null) }
   }
@@ -310,7 +311,7 @@ export default function RemisionesCentral() {
 
   // Die task back to the die maker: same as "Cancelar envío" in Troqueles.
   const devolver = async (op) => {
-    if (!window.confirm(`¿Devolver ${op.numero} para corregir su formato de cuchillas?\n\nSale de esta lista y vuelve a Troqueles › Pendientes como borrador. Cuando se reenvíe, volverá a aparecer aquí.`)) return
+    if (!(await confirmar({ title: `¿Devolver ${op.numero} para corregir su formato de cuchillas?`, message: 'Sale de esta lista y vuelve a Troqueles › Pendientes como borrador. Cuando se reenvíe, volverá a aparecer aquí.', confirmLabel: 'Devolver' }))) return
     setAccionBusy(op.id); setAviso(null)
     try {
       await cancelarEnvioFormato(op.formato_id)
@@ -324,7 +325,7 @@ export default function RemisionesCentral() {
   // Does not delete anything: only drops the OP from this list (same endpoint
   // as the Descartar link in Troqueles).
   const descartar = async (op) => {
-    if (!window.confirm(`¿Descartar ${op.numero}?\n\nEsto NO genera la remisión ni la envía a nadie: solo la quita de esta lista y quedará a cargo del administrador.\n\nPara remisionarla, cancela, márcala y usa «Revisar y generar».`)) return
+    if (!(await confirmar({ title: `¿Descartar ${op.numero}?`, message: 'Esto NO genera la remisión ni la envía a nadie: solo la quita de esta lista y quedará a cargo del administrador.\n\nPara remisionarla, cancela, márcala y usa «Revisar y generar».', confirmLabel: 'Descartar', danger: true }))) return
     setAccionBusy(op.id); setAviso(null)
     try { await descartarRemisionableOperador(op.id); cargar() }
     catch (e) { setAviso({ tipo: 'error', texto: e?.message || 'No se pudo descartar' }) }

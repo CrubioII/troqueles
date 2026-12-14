@@ -2,8 +2,9 @@ import unicodedata
 
 from rest_framework import serializers
 from django.db import transaction
-from .models import Cliente, Papel, Cotizacion, CotizacionProceso, DocumentoCliente, DocumentoClienteItem, OrdenProduccion, OpProceso, OrdenCambio, RegistroMaquina, TroquelModelo, FormatoCuchillas, Remision, RemisionItem, RegistroProceso, Notificacion
+from .models import Cliente, Papel, Cotizacion, CotizacionProceso, DocumentoCliente, DocumentoClienteItem, OrdenProduccion, OpProceso, OrdenCambio, RegistroMaquina, TroquelModelo, FormatoCuchillas, Remision, RemisionItem, RegistroProceso, Notificacion, SalidaInventario
 from .models import ORDEN_CAMPOS_AUDITADOS, orden_valor_legible, registrar_cambios_orden
+from . import auditoria
 from . import chain
 from .troquel_prioridades import reordenar_cola_troquel_por_clientes
 
@@ -469,6 +470,8 @@ class OrdenSerializer(serializers.ModelSerializer):
             orden = OrdenProduccion.objects.create(**validated_data)
             for p in procesos_data:
                 OpProceso.objects.create(orden=orden, **p)
+            request = self.context.get("request")
+            auditoria.registrar_evento(orden, "OP creada", request.user if request else None)
             # Una tarea nueva se integra inmediatamente a la cola por cliente:
             # su cliente activo conserva su bloque; uno nuevo queda al final.
             if any(p.get("proceso_id") == "troquel" and p.get("active") for p in procesos_data):
@@ -508,17 +511,12 @@ class OrdenSerializer(serializers.ModelSerializer):
             troquel_anterior_activo != troquel_nuevo_activo
             or (troquel_nuevo_activo and cliente_nuevo is not None and cliente_anterior_id != cliente_nuevo.id)
         )
-        # Auditoría: valores previos de los campos auditados que se van a tocar.
-        previos = {
-            campo: orden_valor_legible(instance, campo)
-            for campo in ORDEN_CAMPOS_AUDITADOS if campo in validated_data
-        }
+        # Auditoría: foto completa de la OP y sus procesos antes de tocarla;
+        # al final se registra todo lo que cambió (quién / cuándo / antes / después).
+        antes = auditoria.snapshot_orden(instance)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
-        if previos:
-            request = self.context.get("request")
-            registrar_cambios_orden(instance, previos, request.user if request else None)
         if procesos_data is not None:
             # Los procesos se recrean, pero el estado de producción (avance del
             # Operador y prioridad de cola) no es del Admin: se conserva o se
@@ -538,6 +536,10 @@ class OrdenSerializer(serializers.ModelSerializer):
                 )
         if recalcular_cola_troquel:
             reordenar_cola_troquel_por_clientes()
+        request = self.context.get("request")
+        auditoria.registrar_diff(
+            instance, antes, auditoria.snapshot_orden(instance), request.user if request else None
+        )
         return instance
 
 
@@ -899,23 +901,49 @@ class OrdenEstacionSerializer(OrdenOperadorSerializer):
 class OrdenCambioSerializer(serializers.ModelSerializer):
     """Auditoría de un cambio de campo de una OP (para mostrar quién/cuándo/antes/después)."""
 
-    CAMPO_LABELS = {"referencia": "Referencia", "fecha_entrega": "Fecha de entrega", "cliente": "Cliente"}
-
     campo_label = serializers.SerializerMethodField()
+    origen_label = serializers.SerializerMethodField()
     usuario_username = serializers.CharField(source="usuario.username", read_only=True, default="")
+    usuario_nombre = serializers.SerializerMethodField()
+    usuario_rol = serializers.SerializerMethodField()
 
     class Meta:
         model = OrdenCambio
         fields = [
             "id", "fecha_hora", "campo", "campo_label", "valor_anterior", "valor_nuevo",
-            "usuario_username", "origen", "orden_numero",
+            "usuario_username", "usuario_nombre", "usuario_rol", "origen", "origen_label",
+            "orden_numero", "dinero",
         ]
+
+    def get_campo_label(self, obj):
+        return obj.etiqueta or auditoria.OP_LABELS.get(obj.campo) or obj.campo
+
+    def get_origen_label(self, obj):
+        return auditoria.ORIGEN_LABELS.get(obj.origen, obj.origen)
+
+    def get_usuario_nombre(self, obj):
+        u = obj.usuario
+        if not u:
+            return ""
+        return u.get_full_name() or u.username
+
+    def get_usuario_rol(self, obj):
+        u = obj.usuario
+        if not u:
+            return ""
+        if u.is_staff:
+            return "Administrador"
+        perfil = getattr(u, "perfil_operador", None)
+        if perfil is None:
+            return "Operador"
+        if perfil.es_jefe_produccion:
+            return "Jefe de producción"
+        if getattr(perfil, "es_troquelador", False):
+            return "Troquelador"
+        return "Operador"
 
     orden_numero = serializers.CharField(source="orden.numero", read_only=True, default="")
 
-    def get_campo_label(self, obj):
-        label = self.CAMPO_LABELS.get(obj.campo, obj.campo)
-        return f"{label} (desde remisión)" if obj.origen == "vista_previa_remision" else label
 
 
 class RemisionableOperadorSerializer(serializers.ModelSerializer):
@@ -1100,3 +1128,33 @@ class RemisionListSerializer(serializers.ModelSerializer):
 
     def get_num_procesos(self, obj):
         return sum(len(self._procesos_activos(op)) for op in self._ops(obj))
+
+
+class SalidaInventarioSerializer(serializers.ModelSerializer):
+    """Salida de bodega. operador y fecha_hora los fija el servidor."""
+
+    operador_username = serializers.CharField(source="operador.username", read_only=True, default="")
+    operador_nombre = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SalidaInventario
+        fields = ["id", "descripcion", "cantidad", "operador", "operador_username", "operador_nombre", "fecha_hora"]
+        read_only_fields = ["operador", "fecha_hora"]
+
+    def get_operador_nombre(self, obj):
+        u = obj.operador
+        if u is None:
+            return ""
+        return u.get_full_name() or u.username
+
+    def validate_descripcion(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("Describe el insumo que sacaste.")
+        return value
+
+    def validate_cantidad(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("Indica la cantidad.")
+        return value

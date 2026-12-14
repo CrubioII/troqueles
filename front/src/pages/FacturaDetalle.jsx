@@ -9,6 +9,7 @@ import {
   ESTADOS_FACTURA, ESTADO_FACTURA_POR_ID, NOMBRE_TRABAJO, EstadoPill,
   fmtFecha, fmtFechaHora, money, descargar,
 } from '../lib/facturacion'
+import { confirmar } from '../context/ConfirmContext'
 
 // Detalle de una factura (Facturación › Historial › fila). Misma estructura que
 // la remisión (RemisionEdit): cliente, ítems, desglose del troquel y producción
@@ -174,9 +175,11 @@ export default function FacturaDetalle() {
 
   const cambiarEstado = async (estado) => {
     if (estado === factura.estado) return
-    if (estado === 'cancelada' && !window.confirm(
-      `¿Cancelar la factura ${factura.codigo}? Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.`,
-    )) return
+    if (estado === 'cancelada' && !(await confirmar({
+      title: `¿Cancelar la factura ${factura.codigo}?`,
+      message: 'Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.',
+      confirmLabel: 'Cancelar factura', cancelLabel: 'No', danger: true,
+    }))) return
     setGuardando(true)
     setError(null)
     try {
@@ -192,7 +195,7 @@ export default function FacturaDetalle() {
   }
 
   const eliminar = async () => {
-    if (!window.confirm(`¿Eliminar la factura ${factura.codigo}? Sus remisiones vuelven a Pendientes.`)) return
+    if (!(await confirmar({ title: `¿Eliminar la factura ${factura.codigo}?`, message: 'Sus remisiones vuelven a Pendientes.', confirmLabel: 'Eliminar', danger: true }))) return
     setGuardando(true)
     try {
       await deleteFactura(factura.id)

@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { Icon } from '../components/Icons'
 
 export default function Login() {
   const { login } = useAuth()
   const navigate = useNavigate()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [verPassword, setVerPassword] = useState(false)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -86,16 +88,31 @@ export default function Login() {
             <label className="field-label" style={{ display: 'block', marginBottom: 5 }}>
               Contraseña
             </label>
-            <input
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-              style={{ width: '100%' }}
-            />
+            <div style={{ position: 'relative' }}>
+              <input
+                className="input"
+                type={verPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+                style={{ width: '100%', paddingRight: 40 }}
+              />
+              <button
+                type="button"
+                onClick={() => setVerPassword(v => !v)}
+                aria-label={verPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                title={verPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                style={{
+                  position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)',
+                  width: 32, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--ink-3)',
+                }}
+              >
+                {verPassword ? <Icon.EyeOff /> : <Icon.Eye />}
+              </button>
+            </div>
           </div>
 
           {error && (

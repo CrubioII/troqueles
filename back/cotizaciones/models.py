@@ -402,8 +402,15 @@ class OrdenCambio(models.Model):
     # label ("Cuchilla (cm)", "Impresora · cantidad realizada"…) when the edit
     # came from the remisión preview (origen="vista_previa_remision").
     campo = models.CharField(max_length=80)
-    valor_anterior = models.CharField(max_length=300, blank=True, default="")
-    valor_nuevo = models.CharField(max_length=300, blank=True, default="")
+    # Readable name of what changed ("Cuchilla (cm)", "Proceso Laminado"…),
+    # written by cotizaciones/auditoria.py. Empty on rows older than it: the
+    # serializer falls back to a label for `campo`.
+    etiqueta = models.CharField(max_length=120, blank=True, default="")
+    valor_anterior = models.TextField(blank=True, default="")
+    valor_nuevo = models.TextField(blank=True, default="")
+    # Prices, rates and commercial terms: shown to the Admin only (the
+    # Operador never sees money, not even in the change history).
+    dinero = models.BooleanField(default=False)
     # Where the edit was made: "" = OP form; "vista_previa_remision" = the
     # editable remisión preview, which writes straight to the die form,
     # station records and OP so the system matches what gets printed.
@@ -1102,3 +1109,26 @@ class Factura(models.Model):
     def __str__(self):
         return f"{self.codigo} · {self.cliente}"
 
+
+
+class SalidaInventario(models.Model):
+    """Insumo que un usuario de Troqueles sacó de la bodega.
+
+    Registro de solo-agregar: la fecha la pone el servidor y el operador sale de
+    la sesión — ninguno de los dos se puede escribir ni editar desde la API.
+    `cantidad` es texto libre a propósito (en planta escriben "1/2", "3 rollos").
+    """
+
+    descripcion = models.TextField()
+    cantidad = models.CharField(max_length=100)
+    operador = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="salidas_inventario",
+    )
+    fecha_hora = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-fecha_hora", "-id"]
+
+    def __str__(self):
+        return f"{self.cantidad} · {self.descripcion[:40]}"

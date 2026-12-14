@@ -82,10 +82,14 @@ if all([DB_NAME, DB_USER, DB_PASSWORD, DB_HOST]):
                 # CI no expone TLS, por eso el workflow declara ``disable``.
                 "sslmode": DB_SSLMODE,
             },
-            # Reutilizar conexiones entre requests: evita un handshake TCP+TLS
-            # a Postgres por cada request (~0.5-1s desde Azure; menos ahora que
-            # el contenedor corre en la misma región que el pooler de Supabase).
-            "CONN_MAX_AGE": 600,
+            # 0 = each request returns its connection when it ends. With 600,
+            # every gunicorn thread (3 workers x 4 threads) kept its own
+            # connection open, ~13 per container; during a Lightsail deploy the
+            # old and new containers overlap and the Supabase session pooler
+            # ran out of clients (EMAXCONNSESSION → 500s). The container now
+            # runs in the pooler's region, so reconnecting per request is cheap.
+            # Tunable without a rebuild through DB_CONN_MAX_AGE.
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "0")),
             "CONN_HEALTH_CHECKS": True,
         }
     }

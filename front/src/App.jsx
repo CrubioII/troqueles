@@ -2,6 +2,7 @@ import React from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { UnsavedChangesProvider } from './context/UnsavedChangesContext'
+import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
 import CotizacionList from './pages/CotizacionList'
@@ -93,9 +94,11 @@ function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <UnsavedChangesProvider>
-        <AppRoutes />
-      </UnsavedChangesProvider>
+      <ConfirmProvider>
+        <UnsavedChangesProvider>
+          <AppRoutes />
+        </UnsavedChangesProvider>
+      </ConfirmProvider>
     </AuthProvider>
   )
 }

@@ -695,6 +695,17 @@ export const getFormatosCuchillasPagina = (page = 1, search = '') =>
 export const getRemisionesGeneradasOperadorPagina = (page = 1, search = '') =>
   apiFetch(`${BASE}/ordenes/remisiones_generadas_operador/?${pageQuery(page, search)}`).then(jsonConError)
 
+// Inventario de Troqueles: salidas de insumos de bodega (operador y hora los pone el servidor).
+export const getSalidasInventarioPagina = (page = 1, search = '') =>
+  apiFetch(`${BASE}/salidas-inventario/?${pageQuery(page, search)}`).then(jsonConError)
+
+export const createSalidaInventario = (data) =>
+  apiFetch(`${BASE}/salidas-inventario/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  }).then(jsonConError)
+
 export const createFormatoCuchillas = (data) =>
   apiFetch(`${BASE}/formatos-cuchillas/`, {
     method: 'POST',

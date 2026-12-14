@@ -10,6 +10,7 @@ import {
   getFacturacionPendientes, getFacturas, createFactura,
   updateFactura, pdfRemisionFacturacion,
 } from '../api'
+import { confirmar } from '../context/ConfirmContext'
 
 // Módulo de la contadora. Pendientes = remisiones ya emitidas (con su número
 // REM-, sin esperar la liquidación del Admin) que no tienen factura;
@@ -606,9 +607,11 @@ export default function Facturacion() {
 
   const cambiarEstado = async (f, estado) => {
     if (estado === f.estado) return
-    if (estado === 'cancelada' && !window.confirm(
-      `¿Cancelar la factura ${f.codigo}? Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.`,
-    )) return
+    if (estado === 'cancelada' && !(await confirmar({
+      title: `¿Cancelar la factura ${f.codigo}?`,
+      message: 'Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.',
+      confirmLabel: 'Cancelar factura', cancelLabel: 'No', danger: true,
+    }))) return
     setBusyId(f.id)
     try {
       await updateFactura(f.id, { estado })

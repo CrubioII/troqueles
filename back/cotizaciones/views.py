@@ -5,11 +5,11 @@ import re
 import threading
 import traceback
 from decimal import Decimal
-from rest_framework import viewsets, filters
+from rest_framework import viewsets, filters, mixins
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from django.core.mail import EmailMessage
 from django.db import connection, transaction
 from django.db.models import Exists, F, Max, OuterRef, ProtectedError, Q, Subquery, Sum
@@ -90,8 +90,10 @@ from .models import (
     Cliente, Papel, Cotizacion, DocumentoCliente, OrdenProduccion, OpProceso,
     RegistroMaquina, TroquelModelo, FormatoCuchillas,
     Remision, RemisionItem, RegistroProceso, Notificacion, OrdenCambio,
+    SalidaInventario,
 )
 from .models import ORDEN_CAMPOS_AUDITADOS, orden_valor_legible, registrar_cambios_orden
+from . import auditoria
 from .models import clientes_similares
 from .serializers import (
     ClienteSerializer,
@@ -115,6 +117,7 @@ from .serializers import (
     RegistroProcesoSerializer,
     NotificacionSerializer,
     OrdenEstacionSerializer,
+    SalidaInventarioSerializer,
 )
 from .serializers import (
     _orden_progreso, _orden_valor_total_efectivo, _orden_valor_unitario_efectivo,
@@ -1820,7 +1823,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         # se ocultan en el serializer para quien no sea staff; `_solo_op_directa`
         # le cierra al no-staff las OPs que nacieron de una cotización, que son
         # del Admin.
-        if self.action in ("list", "retrieve", "produccion", "buscar", "produccion_pendientes", "enviar_remision", "remision_pdf", "cancelar_remision", "remisionables_operador", "remisionables_produccion", "remisionables_central", "previsualizar_remision_operador", "editar_desde_remision", "consolidar_remision_operador", "remision_operador_pdf", "remisiones_generadas_operador", "devolver_remision_operador", "descartar_remisionable_operador", "remisiones_solicitadas", "editar_campos", "create", "update", "partial_update", "next_numero"):
+        if self.action in ("list", "retrieve", "produccion", "buscar", "produccion_pendientes", "enviar_remision", "remision_pdf", "cancelar_remision", "remisionables_operador", "remisionables_produccion", "remisionables_central", "previsualizar_remision_operador", "editar_desde_remision", "consolidar_remision_operador", "remision_operador_pdf", "remisiones_generadas_operador", "devolver_remision_operador", "descartar_remisionable_operador", "remisiones_solicitadas", "editar_campos", "cambios", "create", "update", "partial_update", "next_numero"):
             self._require_rol_produccion(request)
             return
         _require_admin(request)
@@ -2226,11 +2229,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         if errores:
             return Response(errores, status=400)
 
-        # Auditoría: valores previos de los campos que realmente se van a tocar.
-        previos = {
-            campo: orden_valor_legible(op, campo)
-            for campo in ORDEN_CAMPOS_AUDITADOS if campo in pendientes
-        }
+        antes = auditoria.snapshot_orden(op)
         for campo, valor in pendientes.items():
             setattr(op, campo, valor)
         op.save()
@@ -2238,15 +2237,23 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             proceso_id="troquel", active=True, completado=False
         ).exists():
             reordenar_cola_troquel_por_clientes()
-        if previos:
-            registrar_cambios_orden(op, previos, request.user)
+        auditoria.registrar_diff(op, antes, auditoria.snapshot_orden(op), request.user)
         return Response(OrdenOperadorSerializer(op, context={"request": request}).data)
 
     @action(detail=True, methods=["get"], url_path="cambios")
     def cambios(self, request, pk=None):
-        """GET /api/ordenes/{id}/cambios/ — historial de auditoría de la OP (Admin)."""
-        op = self.get_object()
-        qs = op.cambios.select_related("usuario").all()
+        """GET /api/ordenes/{id}/cambios/ — historial de auditoría de la OP.
+
+        Todo cambio asociado a la OP (OP, procesos, formato de cuchillas,
+        registros de estación, costos, acciones). Abierto a quien trabaja la OP
+        en producción; al no-Admin se le quitan los cambios de dinero.
+        """
+        op = OrdenProduccion.objects.filter(pk=pk).first()
+        if op is None:
+            raise NotFound("OP no encontrada.")
+        qs = op.cambios.select_related("usuario", "usuario__perfil_operador", "orden")
+        if not request.user.is_staff:
+            qs = qs.filter(dinero=False)
         return Response(OrdenCambioSerializer(qs, many=True).data)
 
     @action(detail=False, methods=["get"], url_path="buscar")
@@ -2393,8 +2400,13 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
                     "precio": precio,
                 })
             modelo, _ = TroquelModelo.objects.get_or_create(orden=op)
+            antes = auditoria.snapshot_costos_troquel(modelo.costos_items)
             modelo.costos_items = items
             modelo.save(update_fields=["costos_items", "modificado"])
+            auditoria.registrar_diff(
+                op, antes, auditoria.snapshot_costos_troquel(items), request.user,
+                origen=auditoria.ORIGEN_COSTOS_TROQUEL,
+            )
             _aplicar_costo_troquel(op, _costos_items_total(items))
         else:
             modelo = getattr(op, "troquel_modelo", None)
@@ -2980,6 +2992,10 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             orden.remision_descartada_operador_en = timezone.now()
             orden.remision_descartada_operador_por = request.user
             orden.save(update_fields=["remision_descartada_operador_en", "remision_descartada_operador_por"])
+            auditoria.registrar_evento(
+                orden, "Descartada de la cola de remisiones", request.user,
+                origen=auditoria.ORIGEN_REMISION,
+            )
         return Response({"ok": True})
 
     @action(detail=False, methods=["get"], url_path="remisiones_solicitadas")
@@ -3036,7 +3052,9 @@ class RegistroMaquinaViewSet(viewsets.ModelViewSet):
             qs = qs.filter(maquina=maquina)
         orden_id = self.request.query_params.get("orden")
         if orden_id:
-            qs = qs.filter(orden_id=orden_id)
+            # A non-numeric id (e.g. an old bookmarked URL) matches nothing
+            # instead of raising a 500.
+            qs = qs.filter(orden_id=orden_id) if str(orden_id).isdigit() else qs.none()
         return qs
 
     def perform_create(self, serializer):
@@ -3313,7 +3331,9 @@ class TroquelModeloViewSet(viewsets.ModelViewSet):
         qs = super().get_queryset()
         orden_id = self.request.query_params.get("orden")
         if orden_id:
-            qs = qs.filter(orden_id=orden_id)
+            # A non-numeric id (e.g. an old bookmarked URL) matches nothing
+            # instead of raising a 500.
+            qs = qs.filter(orden_id=orden_id) if str(orden_id).isdigit() else qs.none()
         return qs
 
 
@@ -3334,7 +3354,9 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
         qs = super().get_queryset()
         orden_id = self.request.query_params.get("orden")
         if orden_id:
-            qs = qs.filter(orden_id=orden_id)
+            # A non-numeric id (e.g. an old bookmarked URL) matches nothing
+            # instead of raising a 500.
+            qs = qs.filter(orden_id=orden_id) if str(orden_id).isdigit() else qs.none()
         estado = self.request.query_params.get("estado")
         if estado:
             qs = qs.filter(estado=estado)
@@ -3371,6 +3393,11 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
                 estado="aprobado" if self.request.data.get("enviar") else "borrador",
             )
         self._post_guardado(formato)
+        auditoria.registrar_evento(
+            formato.orden,
+            "Formato de cuchillas enviado" if formato.estado != "borrador" else "Formato de cuchillas guardado (borrador)",
+            self.request.user, origen=auditoria.ORIGEN_FORMATO,
+        )
 
     def update(self, request, *args, **kwargs):
         self._check_update_permission(request)
@@ -3415,6 +3442,14 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Solo administradores pueden realizar esta acción.")
 
     def perform_update(self, serializer):
+        antes = auditoria.snapshot_formato(serializer.instance)
+        formato = self._guardar_update(serializer)
+        auditoria.registrar_diff(
+            formato.orden, antes, auditoria.snapshot_formato(formato), self.request.user,
+            origen=auditoria.ORIGEN_FORMATO,
+        )
+
+    def _guardar_update(self, serializer):
         if self.request.user.is_staff:
             formato = serializer.save()
         elif self.request.data.get("enviar"):
@@ -3428,6 +3463,7 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
             # Guardar avance: conserva el estado actual (borrador/devuelto).
             formato = serializer.save(operador=self.request.user)
         self._post_guardado(formato)
+        return formato
 
     def destroy(self, request, *args, **kwargs):
         _require_admin(request)
@@ -3455,9 +3491,14 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
             formato.orden.procesos.filter(proceso_id="troquel").update(
                 completado=False, completado_en=None
             )
+        antes = auditoria.snapshot_formato(formato)
         formato.estado = "borrador"
         formato.devolucion_motivo = ""
         formato.save(update_fields=["estado", "devolucion_motivo"])
+        auditoria.registrar_diff(
+            formato.orden, antes, auditoria.snapshot_formato(formato), request.user,
+            origen=auditoria.ORIGEN_FORMATO,
+        )
         return Response(self.get_serializer(formato).data)
 
     @action(detail=True, methods=["post"], url_path="devolver")
@@ -3484,7 +3525,12 @@ class FormatoCuchillasViewSet(viewsets.ModelViewSet):
                 f"Formato de cuchillas devuelto al operador: {request.data.get('motivo') or ''}".rstrip(": "))
             if error:
                 return Response({"error": error}, status=409)
+        antes = auditoria.snapshot_formato(formato)
         _reabrir_troquel(formato, request.data.get("motivo"), revisor=request.user)
+        auditoria.registrar_diff(
+            formato.orden, antes, auditoria.snapshot_formato(formato), request.user,
+            origen=auditoria.ORIGEN_FORMATO,
+        )
         if formato.operador_id:
             op = formato.orden
             Notificacion.objects.create(
@@ -3523,7 +3569,9 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
         qs = super().get_queryset()
         orden_id = self.request.query_params.get("orden")
         if orden_id:
-            qs = qs.filter(orden_id=orden_id)
+            # A non-numeric id (e.g. an old bookmarked URL) matches nothing
+            # instead of raising a 500.
+            qs = qs.filter(orden_id=orden_id) if str(orden_id).isdigit() else qs.none()
         # One station or several comma-separated (Guillotina shows its two in
         # one paginated history).
         estaciones = [e for e in (self.request.query_params.get("estacion") or "").split(",") if e]
@@ -3634,6 +3682,10 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
             )
             op.procesos.filter(proceso_id=proceso_id).update(
                 completado=True, completado_en=timezone.now()
+            )
+            auditoria.registrar_evento(
+                op, f"Registro enviado · {auditoria.registro_nombre(registro)}", request.user,
+                detalle=f"Cantidad {realizada}", origen=auditoria.ORIGEN_REGISTRO,
             )
             if faltante:
                 Notificacion.objects.create(
@@ -3771,6 +3823,12 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
             error = _borrar_remision_de_op(op, request.user, "Se anuló un registro de producción de la OP")
             if error:
                 return Response({"error": error}, status=409)
+            auditoria.registrar_evento(
+                op, f"Registro anulado · {auditoria.registro_nombre(registro)}", request.user,
+                detalle=f"Cantidad {registro.cantidad_realizada}"
+                + (f" · hecho por {registro.operador.username}" if getattr(registro, "operador_id", None) else ""),
+                origen=auditoria.ORIGEN_REGISTRO,
+            )
             op.procesos.filter(proceso_id=registro.proceso_id).update(
                 completado=False, completado_en=None
             )
@@ -3816,10 +3874,15 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
         if "cantidad_realizada" in serializer.validated_data:
             realizada = int(serializer.validated_data.get("cantidad_realizada") or 0)
             extra["faltante"] = realizada < (int(op.cantidad or 0) - int(op.sobrante or 0))
+        antes = auditoria.snapshot_registro(registro)
         with transaction.atomic():
             registro = serializer.save(**extra)
             if "cantidad_realizada" in serializer.validated_data:
                 _tras_corregir_cantidad(registro, op)
+            auditoria.registrar_diff(
+                op, antes, auditoria.snapshot_registro(registro), request.user,
+                origen=auditoria.ORIGEN_REGISTRO,
+            )
         if "monto_cobrado" in data:
             _sync_remision_item_op(op)
         return Response(self.get_serializer(registro).data)
@@ -3873,3 +3936,35 @@ class NotificacionViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(
             {"no_leidas": self.get_queryset().filter(leida_en__isnull=True).count()}
         )
+
+
+class SalidaInventarioViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
+                              mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """Gestor de inventario de Troqueles: registro de insumos sacados de bodega.
+
+    Solo quien tiene acceso al módulo Troqueles (y el Admin) lo ve y registra.
+    Es un log: no hay edición ni borrado por API. ?q= busca en descripción y
+    operador.
+    """
+
+    queryset = SalidaInventario.objects.select_related("operador")
+    serializer_class = SalidaInventarioSerializer
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        _require_troqueles(request)
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        q = (self.request.query_params.get("search") or "").strip()
+        if q:
+            qs = qs.filter(
+                Q(descripcion__icontains=q)
+                | Q(operador__username__icontains=q)
+                | Q(operador__first_name__icontains=q)
+                | Q(operador__last_name__icontains=q)
+            )
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(operador=self.request.user)

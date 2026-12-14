@@ -18,6 +18,7 @@ import { useGuardedNavigate, useUnsavedGuard } from '../context/UnsavedChangesCo
 import { buildDefaultProcesos, buildBlankState, docToState, stateToDoc, seedProcesosFromApi, computeCalc } from '../lib/opQuoteShared'
 import { saveBlob } from '../lib/download'
 import RemisionPreviewModal from '../components/RemisionPreview'
+import OrdenCambiosPanel from '../components/OrdenCambios'
 
 // Resumen estático para OP creada desde cotización (datos bloqueados)
 function OrdenResumenLocked({ d, calc, papelCatalog, showMoney = true }) {
@@ -233,6 +234,9 @@ export default function OrdenEdit() {
     () => save(),
     { enabled: false, isValid: () => puedeGuardar }
   )
+  // El historial de cambios de abajo se recarga tras cada guardado.
+  const [cambiosKey, setCambiosKey] = useState(0)
+  useEffect(() => { if (saveStatus === 'saved') setCambiosKey(k => k + 1) }, [saveStatus])
 
   const canRemitFinished = !isAdmin && !locked && !!procesos.terminado?.active
     && (user?.remisionesGenerales || !Object.entries(procesos).some(
@@ -563,6 +567,8 @@ export default function OrdenEdit() {
               )}
             </Section>
           )}
+
+          {d.id && <OrdenCambiosPanel ordenId={d.id} refreshKey={cambiosKey} />}
         </div>
 
         {/* Sticky right column — Liquidación (admin only) */}

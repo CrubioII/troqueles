@@ -25,6 +25,9 @@ import { exactClientMatch } from '../lib/clienteDedup'
 import { saveBlob } from '../lib/download'
 import ScrollInfinito from '../components/ScrollInfinito'
 import RemisionPreviewModal from '../components/RemisionPreview'
+import InventarioSalidas from '../components/InventarioSalidas'
+import { confirmar } from '../context/ConfirmContext'
+import OrdenCambiosPanel from '../components/OrdenCambios'
 
 const asList = (data) => (Array.isArray(data) ? data : (data?.results || []))
 
@@ -259,7 +262,7 @@ function AdminTroqueles() {
   const [showNueva, setShowNueva] = useState(false)      // modal Nueva tarea de troquel
   const [solicitudes, setSolicitudes] = useState([])     // envíos de remisión bloqueados por falta de precios
   const [confirmDelete, setConfirmDelete] = useState(null)
-  const [adminTab, setAdminTab] = useState('cola')       // 'cola' | 'historial'
+  const [adminTab, setAdminTab] = useState('cola')       // 'cola' | 'historial' | 'inventario'
   const [busqueda, setBusqueda] = useState('')           // filtro de la cola del operador
   const [prioridadError, setPrioridadError] = useState(null)
   const [reordenandoCliente, setReordenandoCliente] = useState(false)
@@ -425,8 +428,10 @@ function AdminTroqueles() {
       <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
         <button className={`btn sm${adminTab === 'cola' ? ' primary' : ''}`} onClick={() => setAdminTab('cola')}>Cola del Operador</button>
         <button className={`btn sm${adminTab === 'historial' ? ' primary' : ''}`} onClick={() => setAdminTab('historial')}>Historial</button>
+        <button className={`btn sm${adminTab === 'inventario' ? ' primary' : ''}`} onClick={() => setAdminTab('inventario')}>Inventario</button>
       </div>
       {adminTab === 'historial' && <div style={{ marginTop: 16 }}><AdminHistorial /></div>}
+      {adminTab === 'inventario' && <InventarioSalidas puedeRegistrar={false} />}
       {adminTab === 'cola' && <>
       {solicitudes.length > 0 && (
         <div style={{ marginTop: 16, padding: '12px 16px', borderRadius: 8, background: 'var(--danger-soft, #fdecea)', border: '1px solid var(--danger, #c0392b)', fontSize: 13, color: 'var(--ink-2)' }}>
@@ -881,7 +886,11 @@ function OperadorTroqueles() {
   // abre la OP para editar el formato de una vez.
   const [devolviendoRem, setDevolviendoRem] = useState(null)
   const devolverRem = async (op) => {
-    if (!window.confirm(`¿Devolver ${op.numero} para corregir su formato de cuchillas?\n\nSale de remisiones y vuelve a la cola de troqueles como borrador. Cuando la reenvíes, volverá a aparecer aquí.`)) return
+    if (!(await confirmar({
+      title: `¿Devolver ${op.numero} para corregir su formato de cuchillas?`,
+      message: 'Sale de remisiones y vuelve a la cola de troqueles como borrador. Cuando la reenvíes, volverá a aparecer aquí.',
+      confirmLabel: 'Devolver',
+    }))) return
     setDevolviendoRem(op.id)
     setGenError(null)
     try {
@@ -901,7 +910,12 @@ function OperadorTroqueles() {
   }
 
   const descartarRem = async (op) => {
-    if (!window.confirm(`¿Descartar ${op.numero}?\n\nEsto NO genera la remisión ni la envía a nadie: solo la quita de tu lista y ya no podrás remisionarla desde aquí.\n\nPara remisionarla, cancela, marca su casilla y usa «Generar remisión».`)) return
+    if (!(await confirmar({
+      title: `¿Descartar ${op.numero}?`,
+      message: 'Esto NO genera la remisión ni la envía a nadie: solo la quita de tu lista y ya no podrás remisionarla desde aquí.\n\nPara remisionarla, cancela, marca su casilla y usa «Generar remisión».',
+      confirmLabel: 'Descartar',
+      danger: true,
+    }))) return
     setDescartandoRem(op.id)
     setGenError(null)
     try {
@@ -964,7 +978,11 @@ function OperadorTroqueles() {
   }
 
   const devolverRemision = async (rem) => {
-    if (!window.confirm(`¿Devolver las OPs de ${rem.numero} a la cola de remisiones? Podrás volver a generarla.`)) return
+    if (!(await confirmar({
+      title: `¿Devolver las OPs de ${rem.numero} a la cola de remisiones?`,
+      message: 'Podrás volver a generarla.',
+      confirmLabel: 'Devolver',
+    }))) return
     setHistRemBusy(rem.id)
     setHistRemError(null)
     try {
@@ -986,12 +1004,16 @@ function OperadorTroqueles() {
   }, [lista, busqueda])
 
 
+  // Recarga el historial de cambios de la OP abierta tras cada guardado.
+  const [cambiosKey, setCambiosKey] = useState(0)
+  const refrescarCambios = () => setCambiosKey(k => k + 1)
+
   const loadFormatos = (ordenId) => {
     setLoadingFormatos(true)
     getFormatosCuchillas(ordenId)
       .then(d => setFormatos(asList(d)))
       .catch(() => setFormatos([]))
-      .finally(() => setLoadingFormatos(false))
+      .finally(() => { setLoadingFormatos(false); refrescarCambios() })
   }
 
   const abrir = (op) => {
@@ -1008,8 +1030,8 @@ function OperadorTroqueles() {
   // Cancelar el envío del formato para volver a editarlo (→ borrador). Deshace el
   // cierre del troquel y borra su remisión; si el Admin ya liquidó (409), se
   // muestra el motivo y se refresca el estado real.
-  const cancelarEnvio = (formatoId) => {
-    if (!window.confirm('¿Cancelar el envío del formato para volver a editarlo?')) return
+  const cancelarEnvio = async (formatoId) => {
+    if (!(await confirmar({ title: '¿Cancelar el envío del formato para volver a editarlo?', confirmLabel: 'Cancelar envío', cancelLabel: 'No' }))) return
     setCancelando(true)
     setCancelError(null)
     cancelarEnvioFormato(formatoId)
@@ -1060,7 +1082,10 @@ function OperadorTroqueles() {
           <button className={`btn sm${tab === 'pendientes' ? ' primary' : ''}`} onClick={() => { setTab('pendientes'); setEditHist(null) }}>Pendientes</button>
           <button className={`btn sm${tab === 'remisiones' ? ' primary' : ''}`} onClick={() => { setTab('remisiones'); setEditHist(null) }}>Remisiones</button>
           <button className={`btn sm${tab === 'historial' ? ' primary' : ''}`} onClick={() => setTab('historial')}>Historial</button>
+          <button className={`btn sm${tab === 'inventario' ? ' primary' : ''}`} onClick={() => { setTab('inventario'); setEditHist(null) }}>Inventario</button>
         </div>
+
+        {tab === 'inventario' && <InventarioSalidas />}
 
         {tab === 'historial' && editHist && (
           <>
@@ -1076,8 +1101,10 @@ function OperadorTroqueles() {
                 formato={editHist}
                 ordenId={editHist.orden}
                 onCreated={() => { setEditHist(null); loadHistorial() }}
+                onDraftSaved={refrescarCambios}
               />
             </Section>
+            <OrdenCambiosPanel ordenId={editHist.orden} refreshKey={cambiosKey} />
           </>
         )}
 
@@ -1308,10 +1335,11 @@ function OperadorTroqueles() {
               <FormatoCuchillasForm
                 formato={editFormatoRem.formato}
                 ordenId={editFormatoRem.op.id}
-                onUpdated={loadRemisionables}
+                onUpdated={() => { loadRemisionables(); refrescarCambios() }}
                 onCancel={() => { setEditFormatoRem(null); loadRemisionables() }}
               />
             </Section>
+            <OrdenCambiosPanel ordenId={editFormatoRem.op.id} refreshKey={cambiosKey} />
           </>
         )}
         {tab === 'remisiones' && !editFormatoRem && (
@@ -1523,7 +1551,7 @@ function OperadorTroqueles() {
       <button className="btn" style={{ marginBottom: 4 }} onClick={volver}><Icon.ArrowLeft /> Volver a la lista</button>
       {orden && (
         <>
-          <OperadorOpDatos orden={orden} onSaved={setOrden} />
+          <OperadorOpDatos orden={orden} onSaved={o => { setOrden(o); refrescarCambios() }} />
 
           <Section title="Modelo del troquel">
             <ModeloViewer modelo={orden.troquel_modelo} />
@@ -1612,6 +1640,8 @@ function OperadorTroqueles() {
           <Section title="Formato registrado en esta OP">
             <FormatosCuchillasHistory formatos={formatos} loading={loadingFormatos} />
           </Section>
+
+          <OrdenCambiosPanel ordenId={orden.id} refreshKey={cambiosKey} />
         </>
       )}
     </>

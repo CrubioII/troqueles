@@ -5,7 +5,7 @@ from django.contrib.auth.admin import UserAdmin
 from .models import (
     Cliente, Papel, Cotizacion, CotizacionProceso, OrdenProduccion, OpProceso,
     OrdenCambio, TroquelModelo, FormatoCuchillas, Remision, RemisionItem,
-    RegistroProceso, Notificacion, PerfilOperador, Factura,
+    RegistroProceso, Notificacion, PerfilOperador, Factura, SalidaInventario,
 )
 
 
@@ -157,3 +157,10 @@ class FacturaAdmin(admin.ModelAdmin):
     search_fields = ["consecutivo_dian", "cliente__nombre"]
     filter_horizontal = ["remisiones"]
     readonly_fields = ["creada", "modificada", "estado_cambiado_en", "creada_por"]
+
+
+@admin.register(SalidaInventario)
+class SalidaInventarioAdmin(admin.ModelAdmin):
+    list_display = ["fecha_hora", "descripcion", "cantidad", "operador"]
+    search_fields = ["descripcion", "operador__username"]
+    readonly_fields = ["fecha_hora"]

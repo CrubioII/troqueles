@@ -122,3 +122,19 @@ class HistorialPaginadoTestCase(TestCase):
             "/api/ordenes/remisiones_generadas_operador/?page=1").data["results"]]
         self.assertIn(propia_cadena.id, ids_gen)
         self.assertIn(destino.id, ids_gen)
+
+
+class OrdenNoNumericaTestCase(TestCase):
+    """An old bookmarked URL (/produccion/troqueles/revision) sends
+    ?orden=revision: it must match nothing, not raise a 500."""
+
+    def test_orden_no_numerica_devuelve_vacio(self):
+        from django.contrib.auth.models import User
+        from rest_framework.test import APIClient
+        c = APIClient()
+        c.force_authenticate(user=User.objects.create_user("adm_rev", is_staff=True, password="x"))
+        for url in ("/api/formatos-cuchillas/", "/api/registros-proceso/"):
+            resp = c.get(url, {"orden": "revision"})
+            self.assertEqual(resp.status_code, 200, url)
+            data = resp.data.get("results", resp.data) if isinstance(resp.data, dict) else resp.data
+            self.assertEqual(len(data), 0, url)

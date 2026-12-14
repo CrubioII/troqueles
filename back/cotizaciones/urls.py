@@ -5,6 +5,7 @@ from .views import (
     OrdenProduccionViewSet, RegistroMaquinaViewSet,
     TroquelModeloViewSet, FormatoCuchillasViewSet,
     RemisionViewSet, RegistroProcesoViewSet, NotificacionViewSet,
+    SalidaInventarioViewSet,
 )
 from .sync_views import SyncView
 from .facturacion_views import FacturaViewSet
@@ -22,6 +23,7 @@ router.register("formatos-cuchillas", FormatoCuchillasViewSet, basename="formato
 router.register("registros-proceso", RegistroProcesoViewSet, basename="registro-proceso")
 router.register("facturas", FacturaViewSet, basename="factura")
 router.register("notificaciones", NotificacionViewSet, basename="notificacion")
+router.register("salidas-inventario", SalidaInventarioViewSet, basename="salida-inventario")
 
 urlpatterns = [
     path("sync/", SyncView.as_view(), name="sync"),

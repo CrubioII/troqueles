@@ -1,4 +1,5 @@
 import { createCliente, getCliente } from '../api'
+import { confirmar } from '../context/ConfirmContext'
 
 export const sameClientName = (left, right) => {
   const normalize = value => (value || '').normalize('NFD')
@@ -29,11 +30,12 @@ export async function crearClienteConGuard(data) {
     const exact = exactClientMatch(data.nombre, candidatos)
     if (exact) return getCliente(exact.id)
     const lista = candidatos.map(c => `  • ${c.nombre}`).join('\n')
-    const seguir = window.confirm(
-      `Ya existe un cliente con un nombre casi igual:\n\n${lista}\n\n` +
-      'Si es el mismo, cancela y elígelo de la lista de sugerencias del campo Cliente.\n\n' +
-      `¿Crear «${data.nombre}» como un cliente aparte de todos modos?`
-    )
+    const seguir = await confirmar({
+      title: 'Ya existe un cliente con un nombre casi igual',
+      message: `${lista}\n\nSi es el mismo, cancela y elígelo de la lista de sugerencias del campo Cliente.\n\n` +
+        `¿Crear «${data.nombre}» como un cliente aparte de todos modos?`,
+      confirmLabel: 'Crear cliente aparte',
+    })
     if (!seguir) {
       throw new Error('Elige el cliente existente en la lista de sugerencias del campo Cliente.')
     }
