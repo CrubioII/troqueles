@@ -482,11 +482,22 @@ function PlanLaminado({ orden }) {
 
 // Etiqueta legible de un lado (tiro/retiro) de impresión según lo que eligió
 // el Admin/Operador General al crear la OP (OpProceso.extras).
-function ladoImpresionLabel(activo, tipo, colores) {
-  if (!activo) return 'No'
-  const base = tipo || '—'
-  return colores ? `${base} — ${colores}` : base
+function ladoImpresionLabel(extras, lado) {
+  if (!extras[`${lado}Active`]) return 'No'
+  const partes = []
+  // Formato actual: CMYK + lista de colores. Formato anterior: tipo + colores.
+  if (extras[`${lado}Cmyk`] !== undefined) {
+    if (extras[`${lado}Cmyk`]) partes.push('Full color (CMYK)')
+    ;(extras[`${lado}ColoresLista`] || []).forEach(c => { if ((c.nombre || '').trim()) partes.push(c.nombre.trim()) })
+  } else {
+    const tipo = extras[`${lado}Tipo`] || '—'
+    const colores = extras[`${lado}Colores`]
+    partes.push(colores ? `${tipo} — ${colores}` : tipo)
+  }
+  return partes.join(' + ') || '—'
 }
+
+const PLANCHA_LABELS = { pliego: 'pliego 70 × 100', medio: 'medio pliego 50 × 70', cuarto: 'cuarto de pliego 50 × 35' }
 
 // Lo que se planeó para Impresora (tamaño + tiro/retiro con tipo y colores):
 // viene de OpProceso.extras, ya sin plata.
@@ -500,8 +511,11 @@ function PlanImpresion({ orden }) {
     }}>
       <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--ink-1)' }}>Plan de impresión</div>
       {orden.tamano && <div>Tamaño: <strong>{orden.tamano}</strong></div>}
-      <div>Tiro: <strong>{ladoImpresionLabel(extras.tiroActive, extras.tiroTipo, extras.tiroColores)}</strong></div>
-      <div>Retiro: <strong>{ladoImpresionLabel(extras.retiroActive, extras.retiroTipo, extras.retiroColores)}</strong></div>
+      <div>Tiro: <strong>{ladoImpresionLabel(extras, 'tiro')}</strong></div>
+      <div>Retiro: <strong>{ladoImpresionLabel(extras, 'retiro')}</strong></div>
+      {extras.planchasActive && (
+        <div>Planchas: <strong>{extras.planchasCantidad ?? 'una por color'} · {PLANCHA_LABELS[extras.planchasTamano] || '—'}</strong></div>
+      )}
     </div>
   )
 }

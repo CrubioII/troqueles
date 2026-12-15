@@ -57,3 +57,21 @@ class ComercialTestCase(TestCase):
     def test_comercial_no_entra_a_facturacion(self):
         resp = self.c_com.get("/api/facturas/")
         self.assertEqual(resp.status_code, 403)
+
+    def test_comercial_usa_documento_cliente(self):
+        """'Enviar al cliente' (documento cliente) is part of quoting: open to the Comercial."""
+        cot = self.c_com.post("/api/cotizaciones/", self._payload(), format="json").data
+        resp = self.c_com.get("/api/documentos/siguiente_numero/")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        resp = self.c_com.post("/api/documentos/", {
+            "fecha": "2026-12-15", "cliente": self.cliente.id,
+            "items": [{"cotizacion": cot["id"], "referencia": "CAJA", "cantidad": 1000,
+                       "especificaciones": ["Papel Propalcote 300 g", "  ", "UV total"]}],
+        }, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data["items"][0]["especificaciones"], ["Papel Propalcote 300 g", "UV total"])
+        resp = self.c_com.get(f"/api/documentos/{resp.data['id']}/")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_operador_sin_documento_cliente(self):
+        self.assertEqual(self.c_op.get("/api/documentos/").status_code, 403)

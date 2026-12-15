@@ -33,7 +33,18 @@ export const PLIEGO_SIZES = [
   { id: '50x70',  w: 50, h: 70,  label: '50 × 70 cm  (Cuarto)' },
   { id: 'custom', w: 0,  h: 0,   label: 'Personalizado…' },
 ]
-export const DISENADORES = ['Oscar', 'Camilo', 'Laura', 'Diana']
+export const DISENADORES = ['Oscar', 'Henry']
+
+// Cobros adicionales que se despliegan dentro de un proceso al activarlo
+// (PROCESS_GROUPS[].desglose). `porCantidad`: cantidad × valor unitario;
+// si no, es una casilla con un valor (p. ej. el colaminado del terminado).
+// Las claves en extras son `${key}Cantidad`, `${key}Precio` y `${key}Active`.
+export const DESGLOSES = {
+  mantillas:  { label: 'Mantillas',  unidad: 'mantillas', porCantidad: true },
+  positivo:   { label: 'Positivo',   unidad: 'positivos', porCantidad: true },
+  clisets:    { label: 'Clisets',    unidad: 'clisets',   porCantidad: true },
+  colaminado: { label: 'Colaminado', porCantidad: false },
+}
 
 // ============ Cadena de producción (estaciones de máquina) ============
 // Los ids espejan RegistroProceso.TAMANO_CHOICES del backend.
@@ -183,22 +194,28 @@ export const PROCESS_GROUPS = [
       {
         id: 'impresion',
         nombre: 'Impresión por colores',
-        desc: 'Planchas + máquina · Tiro y retiro se cobran por separado',
+        desc: 'Cada color con su precio · CMYK un solo valor · una plancha por color',
         defaultCost: 0,
         customLayout: true,
         extras: {
           tiroActive: true,
-          tiroTipo: 'Full Color',
-          tiroColores: 'CMYK',
+          tiroCmyk: true,
           costoTiro: 280000,
           tiroChargeMode: 'fijo',
           tiroValorBase: 0,
+          tiroColoresLista: [],
+          tiroColoresPrecios: {},
           retiroActive: false,
-          retiroTipo: '1 color',
-          retiroColores: 'Negro',
-          costoRetiro: 120000,
+          retiroCmyk: false,
+          costoRetiro: 0,
           retiroChargeMode: 'fijo',
           retiroValorBase: 0,
+          retiroColoresLista: [],
+          retiroColoresPrecios: {},
+          planchasActive: false,
+          planchasTamano: 'medio',
+          planchasCantidad: null,
+          planchasPrecio: 0,
         },
       },
     ],
@@ -208,10 +225,10 @@ export const PROCESS_GROUPS = [
     titulo: 'Acabados superficiales',
     procesos: [
       { id: 'laminado',   nombre: 'Laminado',   desc: 'Costo por m² · Tiro y retiro por separado', defaultCost: 0, customLayout: true, extras: { tiroActive: false, tiroTipoLaminado: 'Mate', tiroPrecioM2: 4200, tiroChargeMode: 'fijo', tiroValorBase: 0, retiroActive: false, retiroTipoLaminado: 'Mate', retiroPrecioM2: 4200, retiroChargeMode: 'fijo', retiroValorBase: 0 } },
-      { id: 'uvTotal',    nombre: 'UV total',    defaultCost: 95000 },
-      { id: 'uvParcial',  nombre: 'UV parcial',  defaultCost: 145000 },
-      { id: 'uvReserva',  nombre: 'UV reserva',  defaultCost: 145000 },
-      { id: 'estampado',  nombre: 'Estampado',   desc: 'Gestionar cliset con terceros', defaultCost: 220000, note: 'Implica gestionar un cliset con terceros — incluir tiempos.' },
+      { id: 'uvTotal',    nombre: 'UV total',    defaultCost: 95000,  desglose: ['mantillas'], extras: { mantillasCantidad: 1, mantillasPrecio: 0 } },
+      { id: 'uvParcial',  nombre: 'UV parcial',  defaultCost: 145000, desglose: ['mantillas', 'positivo'], extras: { mantillasCantidad: 1, mantillasPrecio: 0, positivoCantidad: 1, positivoPrecio: 45000 } },
+      { id: 'uvReserva',  nombre: 'UV reserva',  defaultCost: 145000, desglose: ['mantillas'], extras: { mantillasCantidad: 1, mantillasPrecio: 0 } },
+      { id: 'estampado',  nombre: 'Estampado',   desc: 'Clisets con terceros', defaultCost: 220000, desglose: ['clisets'], extras: { clisetsCantidad: 1, clisetsPrecio: 0 } },
     ],
   },
   {
@@ -220,7 +237,6 @@ export const PROCESS_GROUPS = [
     procesos: [
       { id: 'troquel',    nombre: 'Troquel',    desc: 'Fabricación del molde', defaultCost: 320000 },
       { id: 'troquelado', nombre: 'Troquelado', desc: 'Corte con el molde',    defaultCost: 180000 },
-      { id: 'positivo',   nombre: 'Positivo',   defaultCost: 45000 },
       { id: 'muestra',    nombre: 'Muestra',    defaultCost: 25000 },
     ],
   },
@@ -228,10 +244,9 @@ export const PROCESS_GROUPS = [
     id: 'terminado',
     titulo: 'Terminado y entrega',
     procesos: [
-      { id: 'terminado', nombre: 'Terminado', defaultCost: 120000 },
-      { id: 'diseno',    nombre: 'Diseño',    defaultCost: 180000, extras: { disenador: 'Oscar' } },
+      { id: 'terminado', nombre: 'Terminado', defaultCost: 120000, desglose: ['colaminado'], extras: { colaminadoActive: false, colaminadoPrecio: 0 } },
+      { id: 'diseno',    nombre: 'Diseño',    defaultCost: 180000, extras: { disenador: 'Oscar', disenadorOtro: '' } },
       { id: 'pegante',   nombre: 'Pegante',   defaultCost: 35000 },
-      { id: 'tinta',     nombre: 'Tinta',     defaultCost: 65000 },
       { id: 'cajas',     nombre: 'Cajas de empaque', defaultCost: 0, extras: { cantidad: 4, precioUnit: 8500 }, autoCalc: true },
       { id: 'envio',     nombre: 'Envío',     defaultCost: 45000 },
       { id: 'recogida',  nombre: 'Recogida',  defaultCost: 25000 },
@@ -281,8 +296,31 @@ export const CONDICIONES_PAGO = [
   { id: 'custom', lbl: 'Personalizado',     sub: 'Otra condición' },
 ]
 
+// Nombre legible de un papel del catálogo: "Propalcote 300 g", "Buena 250 g ·
+// Ecológico", "Cartón corrugado" (gramaje 0 = no aplica).
+export function papelNombre(p) {
+  if (!p) return ''
+  const base = Number(p.gramaje) > 0 ? `${p.nombre} ${p.gramaje} g` : p.nombre
+  return p.material ? `${base} · ${p.material}` : base
+}
+
 // ============ Sheet diagram (SVG) ============
-export function SheetDiagram({ pliegoW, pliegoH, unitW, unitH, cols, rows, total }) {
+// Reparte las cavidades de un tamaño en una cuadrícula cols × rows (cols·rows =
+// n) cuyas celdas queden lo más cuadradas posible. Es solo ilustrativo: la
+// posición real de cada cavidad la define el troquel.
+export function cavidadesGrid(n, w, h) {
+  const total = Math.max(1, Math.round(n || 1))
+  let best = { cols: total, rows: 1 }, bestScore = Infinity
+  for (let cols = 1; cols <= total; cols++) {
+    if (total % cols) continue
+    const rows = total / cols
+    const score = Math.abs(Math.log((w / cols) / (h / rows)))
+    if (score < bestScore) { bestScore = score; best = { cols, rows } }
+  }
+  return best
+}
+
+export function SheetDiagram({ pliegoW, pliegoH, unitW, unitH, cols, rows, total, cavidades = 1 }) {
   if (!pliegoW || !pliegoH || !unitW || !unitH || cols === 0 || rows === 0) {
     return (
       <div style={{
@@ -299,6 +337,7 @@ export function SheetDiagram({ pliegoW, pliegoH, unitW, unitH, cols, rows, total
   const usedH = rows * unitH
   const wastePctX = (pliegoW - usedW) / pliegoW
   const wastePctY = (pliegoH - usedH) / pliegoH
+  const cav = cavidadesGrid(cavidades, unitW, unitH)
   const cells = []
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++)
@@ -336,24 +375,43 @@ export function SheetDiagram({ pliegoW, pliegoH, unitW, unitH, cols, rows, total
             <line x1="0" y="0" x2="0" y2="3" stroke="#807A6E" strokeWidth="0.8"/>
           </pattern>
         </defs>
-        {cells.map(({ r, c }, i) => (
-          <g key={i}>
-            <rect
-              x={c * unitW} y={r * unitH}
-              width={unitW} height={unitH}
-              fill="rgba(184,84,28,0.12)"
-              stroke="#B8541C" strokeWidth="0.3"
-            />
-            {unitW > 6 && unitH > 4 && (
-              <text
-                x={c * unitW + unitW / 2} y={r * unitH + unitH / 2}
-                textAnchor="middle" dominantBaseline="central"
-                fontSize={Math.min(unitW, unitH) * 0.25}
-                fill="#B8541C" fontFamily="JetBrains Mono, monospace" fontWeight="600"
-              >{i + 1}</text>
-            )}
-          </g>
-        ))}
+        {cells.map(({ r, c }, i) => {
+          const x0 = c * unitW, y0 = r * unitH
+          const subW = unitW / cav.cols, subH = unitH / cav.rows
+          return (
+            <g key={i}>
+              <rect
+                x={x0} y={y0}
+                width={unitW} height={unitH}
+                fill="rgba(184,84,28,0.12)"
+                stroke="#B8541C" strokeWidth={cavidades > 1 ? 0.6 : 0.3}
+              />
+              {cavidades > 1 && Array.from({ length: cavidades }, (_, k) => {
+                const sx = x0 + (k % cav.cols) * subW
+                const sy = y0 + Math.floor(k / cav.cols) * subH
+                const pad = Math.min(subW, subH) * 0.08
+                return (
+                  <rect
+                    key={k}
+                    x={sx + pad} y={sy + pad}
+                    width={subW - pad * 2} height={subH - pad * 2}
+                    rx={Math.min(subW, subH) * 0.06}
+                    fill="rgba(255,255,255,0.55)"
+                    stroke="#B8541C" strokeWidth="0.2" strokeDasharray="0.8 0.6"
+                  />
+                )
+              })}
+              {unitW > 6 && unitH > 4 && (
+                <text
+                  x={x0 + unitW / 2} y={y0 + unitH / 2}
+                  textAnchor="middle" dominantBaseline="central"
+                  fontSize={Math.min(unitW, unitH) * 0.25}
+                  fill="#B8541C" fontFamily="JetBrains Mono, monospace" fontWeight="600"
+                >{i + 1}</text>
+              )}
+            </g>
+          )
+        })}
       </svg>
       <div style={{
         position: 'absolute', top: 26, right: 4,
@@ -363,7 +421,7 @@ export function SheetDiagram({ pliegoW, pliegoH, unitW, unitH, cols, rows, total
         fontSize: 10, fontFamily: 'JetBrains Mono, monospace',
         color: 'var(--calc-ink)', fontWeight: 600,
       }}>
-        {cols} × {rows} = {total} u/pliego
+        {cols} × {rows} = {total} {total === 1 ? 'tamaño' : 'tamaños'}{cavidades > 1 ? ` × ${cavidades} cav = ${total * cavidades} u` : ''}
       </div>
     </div>
   )

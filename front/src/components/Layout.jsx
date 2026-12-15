@@ -104,16 +104,28 @@ const NAV_LINKS = [
   },
 ]
 
-function NavButton({ link, currentPath }) {
+// Desktop sidebar can be collapsed to a narrow icon rail so wide screens
+// (the quote editor above all) get the horizontal space back. Remembered per
+// browser.
+const SIDEBAR_KEY = 'sidebarCollapsed'
+
+function readSidebarCollapsed() {
+  try { return localStorage.getItem(SIDEBAR_KEY) === '1' } catch { return false }
+}
+
+function NavButton({ link, currentPath, collapsed }) {
   const navigate = useGuardedNavigate()
   const active = link.exact ? currentPath === link.path : currentPath.startsWith(link.path)
 
   return (
     <button
       onClick={() => navigate(link.path)}
+      title={collapsed ? link.label : undefined}
+      aria-label={collapsed ? link.label : undefined}
       style={{
         display: 'flex', alignItems: 'center', gap: 10,
-        width: '100%', padding: '8px 10px',
+        justifyContent: collapsed ? 'center' : 'flex-start',
+        width: '100%', padding: collapsed ? '9px 0' : '8px 10px',
         borderRadius: 6, border: 'none', cursor: 'pointer',
         background: active ? 'var(--accent-soft)' : 'transparent',
         color: active ? 'var(--accent)' : 'var(--ink-2)',
@@ -125,8 +137,8 @@ function NavButton({ link, currentPath }) {
       onMouseEnter={e => { if (!active) e.currentTarget.style.background = 'var(--surface-2)' }}
       onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent' }}
     >
-      <span style={{ flexShrink: 0, opacity: active ? 1 : 0.55 }}>{link.icon}</span>
-      {link.label}
+      <span style={{ flexShrink: 0, opacity: active ? 1 : 0.55, display: 'flex' }}>{link.icon}</span>
+      {!collapsed && link.label}
     </button>
   )
 }
@@ -178,6 +190,12 @@ export default function Layout() {
   const rolLabel = isAdmin ? 'Administrador' : soloFacturacion(user) ? 'Contabilidad' : user?.cotizaciones ? 'Comercial' : 'Operador'
   const subLinks = PRODUCCION_SUBLINKS.filter(l => (isAdmin || !l.adminOnly) && puedeLink(l, user))
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed)
+  const toggleCollapsed = () => setCollapsed(c => {
+    const next = !c
+    try { localStorage.setItem(SIDEBAR_KEY, next ? '1' : '0') } catch { /* private mode */ }
+    return next
+  })
 
   useEffect(() => { setDrawerOpen(false) }, [location.pathname])
 
@@ -189,11 +207,12 @@ export default function Layout() {
   }, [drawerOpen])
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg)' }}>
+    <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`} style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg)' }}>
 
       {/* Sidebar (desktop) */}
-      <aside className="app-sidebar" style={{
-        width: 210,
+      <aside className={`app-sidebar${collapsed ? ' collapsed' : ''}`} style={{
+        width: collapsed ? 56 : 210,
+        transition: 'width 0.15s ease',
         background: 'var(--surface)',
         borderRight: '1px solid var(--line)',
         display: 'flex',
@@ -202,76 +221,130 @@ export default function Layout() {
         position: 'sticky',
         top: 0,
         height: '100vh',
+        zIndex: 35,
       }}>
         {/* Brand */}
-        <div style={{ padding: '18px 16px 16px', borderBottom: '1px solid var(--line)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+        <div style={{ padding: collapsed ? '18px 0 16px' : '18px 16px 16px', borderBottom: '1px solid var(--line)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, justifyContent: collapsed ? 'center' : 'flex-start' }}>
             <div style={{
               width: 30, height: 30, borderRadius: 6,
               background: 'var(--ink)', color: 'var(--bg)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: 11, fontWeight: 700, letterSpacing: '-0.02em', flexShrink: 0,
             }}>TI</div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 13, lineHeight: 1.2 }}>Troqueles INK</div>
-              <div style={{ fontSize: 10, color: 'var(--ink-3)', marginTop: 1 }}>Sistema de gestión</div>
-            </div>
+            {!collapsed && (
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 13, lineHeight: 1.2 }}>Troqueles INK</div>
+                <div style={{ fontSize: 10, color: 'var(--ink-3)', marginTop: 1 }}>Sistema de gestión</div>
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Collapse / expand handle, sitting on the sidebar's right edge */}
+        <button
+          type="button"
+          className="sidebar-handle"
+          onClick={toggleCollapsed}
+          title={collapsed ? 'Mostrar menú' : 'Ocultar menú'}
+          aria-label={collapsed ? 'Mostrar menú' : 'Ocultar menú'}
+          aria-expanded={!collapsed}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+            style={{ transform: collapsed ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }}>
+            <path d="M15 6l-6 6 6 6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+        </button>
+
         {/* Nav */}
-        <nav style={{ flex: 1, padding: '10px 8px' }}>
+        <nav style={{ flex: 1, padding: '10px 8px', overflowY: 'auto' }}>
           {navLinks.map(link => (
-            <NavButton key={link.path} link={link} currentPath={location.pathname} />
+            <NavButton key={link.path} link={link} currentPath={location.pathname} collapsed={collapsed} />
           ))}
         </nav>
 
         {/* User + logout */}
-        <div style={{ padding: '12px', borderTop: '1px solid var(--line)' }}>
-          <div style={{ marginBottom: 8 }}>
-            <CampanaNotificaciones />
-          </div>
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            padding: '8px 10px',
-            background: 'var(--surface-2)', borderRadius: 8,
-            marginBottom: 8,
-          }}>
-            <div style={{
-              width: 26, height: 26, borderRadius: '50%',
-              background: 'var(--accent)', color: 'white',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 10, fontWeight: 700, flexShrink: 0,
-            }}>
+        {collapsed ? (
+          <div style={{ padding: '10px 8px', borderTop: '1px solid var(--line)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+            <div style={{ width: '100%' }}>
+              <CampanaNotificaciones rail />
+            </div>
+            <div
+              title={`${user?.username ?? ''} · ${rolLabel}`}
+              style={{
+                width: 26, height: 26, borderRadius: '50%',
+                background: 'var(--accent)', color: 'white',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 10, fontWeight: 700,
+              }}
+            >
               {user?.username?.slice(0, 2).toUpperCase()}
             </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {user?.username}
+            <button
+              onClick={salir}
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              style={{
+                width: '100%', padding: '6px 0',
+                background: 'transparent', border: '1px solid var(--line)',
+                borderRadius: 6, cursor: 'pointer', color: 'var(--ink-3)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = 'var(--surface-2)' }}
+              onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        ) : (
+          <div style={{ padding: '12px', borderTop: '1px solid var(--line)' }}>
+            <div style={{ marginBottom: 8 }}>
+              <CampanaNotificaciones />
+            </div>
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              padding: '8px 10px',
+              background: 'var(--surface-2)', borderRadius: 8,
+              marginBottom: 8,
+            }}>
+              <div style={{
+                width: 26, height: 26, borderRadius: '50%',
+                background: 'var(--accent)', color: 'white',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 10, fontWeight: 700, flexShrink: 0,
+              }}>
+                {user?.username?.slice(0, 2).toUpperCase()}
               </div>
-              <div style={{ fontSize: 10, color: 'var(--ink-3)' }}>
-                {rolLabel}
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {user?.username}
+                </div>
+                <div style={{ fontSize: 10, color: 'var(--ink-3)' }}>
+                  {rolLabel}
+                </div>
               </div>
             </div>
+            <button
+              onClick={salir}
+              style={{
+                width: '100%', padding: '6px 10px',
+                background: 'transparent', border: '1px solid var(--line)',
+                borderRadius: 6, cursor: 'pointer',
+                fontSize: 12, color: 'var(--ink-3)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = 'var(--surface-2)' }}
+              onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              Cerrar sesión
+            </button>
           </div>
-          <button
-            onClick={salir}
-            style={{
-              width: '100%', padding: '6px 10px',
-              background: 'transparent', border: '1px solid var(--line)',
-              borderRadius: 6, cursor: 'pointer',
-              fontSize: 12, color: 'var(--ink-3)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-            }}
-            onMouseEnter={e => { e.currentTarget.style.background = 'var(--surface-2)' }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-              <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            Cerrar sesión
-          </button>
-        </div>
+        )}
       </aside>
 
       {/* Page content */}

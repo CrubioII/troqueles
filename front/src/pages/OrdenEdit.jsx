@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { Icon } from '../components/Icons'
-import { fmtCOP, fmtNum, CONDICIONES_PAGO_OP, TIPOS_FACTURACION, Section, SaveStatus, ESTACION_DE_PROCESO } from '../components/core'
+import { fmtCOP, fmtNum, CONDICIONES_PAGO_OP, TIPOS_FACTURACION, Section, SaveStatus, ESTACION_DE_PROCESO, papelNombre } from '../components/core'
 import { SectionGenerales, SectionPapel, SectionCortes, SectionProcesos, SectionCondicionesOP } from '../components/sections'
 import LiquidationPanel from '../components/LiquidationPanel'
 import { ModeloTroquelGestion } from '../components/Troquel'
@@ -24,17 +24,19 @@ import OrdenCambiosPanel from '../components/OrdenCambios'
 function OrdenResumenLocked({ d, calc, papelCatalog, showMoney = true }) {
   const papelObj = papelCatalog.find(p => String(p.id) === d.papelId)
   const papelLabel = papelObj
-    ? `${papelObj.nombre} ${papelObj.gramaje}g · ${papelObj.material}`
+    ? papelNombre(papelObj)
     : (d.papelManualNombre || 'Manual')
   const rows = [
     ['Cliente', d.cliente],
     ['NIT / Cédula', d.clienteNit || '—'],
     ['Teléfono', d.clienteTelefono || '—'],
     ['Referencia', d.referencia],
-    ['Cantidad', `${fmtNum(d.cantidad)} uds` + (d.sobrante ? ` (+${fmtNum(d.sobrante)} sobrante)` : '')],
+    ['Cantidad', `${fmtNum(d.cantidad)} uds` + (d.sobrante ? ` (+${fmtNum(d.sobrante)} tamaños de sobrante)` : '')],
     ['Papel', papelLabel],
     ['Medida molde', `${d.moldeAncho} × ${d.moldeAlto} cm`],
     ['Pliego', `${d.pliegoW} × ${d.pliegoH} cm (${d.pliegoTipo})`],
+    ['Cavidades / tamaño', fmtNum(calc.cavidades)],
+    ['Tamaños / pliego', fmtNum(calc.tamanosPorPliego)],
     ['Unidades / pliego', fmtNum(calc.unidadesPorPliego)],
     ['Pliegos necesarios', fmtNum(calc.pliegosNecesarios)],
     ['Corte inicial', d.corteInicialActive ? (showMoney ? `Sí · ${fmtCOP(d.corteInicialPrecio)}` : 'Sí') : 'No'],
@@ -318,7 +320,7 @@ export default function OrdenEdit() {
   // ============ PDFs ============
   const papelReferencia = (() => {
     const papel = papelCatalog.find(p => String(p.id) === d.papelId)
-    return papel ? `${papel.nombre} ${papel.gramaje}g · ${papel.material}` : (d.papelManualNombre || 'Manual')
+    return papel ? papelNombre(papel) : (d.papelManualNombre || 'Manual')
   })()
 
   const downloadBlob = async (resp, filename) => {
@@ -576,7 +578,7 @@ export default function OrdenEdit() {
           <div className="column-side">
             <LiquidationPanel
               d={d} set={set} calc={calc}
-              saveStatus={saveStatus} onRetrySave={retrySave}
+              saveStatus={saveStatus} onRetrySave={retrySave} saveError={saveError}
               mode="op"
               locked={locked}
               onPdfAdmin={handlePdfAdmin}

@@ -148,7 +148,7 @@
         <tr><td class="lbl">Teléfono</td><td>{{ op.cliente.telefono|default:"—" }}</td></tr>
         <tr><td class="lbl">Tipo</td><td>{% if op.tipo_cliente == 'terciario' %}Cliente Terciario{% else %}Cliente Final{% endif %}</td></tr>
         <tr><td class="lbl">Referencia</td><td>{{ op.referencia }}</td></tr>
-        <tr><td class="lbl">Cantidad</td><td>{{ op.cantidad }} unidades{% if op.sobrante %} (+{{ op.sobrante }} sobrante){% endif %}</td></tr>
+        <tr><td class="lbl">Cantidad</td><td>{{ op.cantidad }} unidades{% if op.sobrante %} (+{{ op.sobrante }} tamaños de sobrante){% endif %}</td></tr>
       </table>
     </div>
     <div class="section">

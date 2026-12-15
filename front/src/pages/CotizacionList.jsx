@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/Icons'
 import { fmtNum, STATUS_DEFS } from '../components/core'
-import { getCotizaciones, deleteCotizacion, duplicarCotizacion } from '../api'
+import { getCotizaciones, deleteCotizacion, duplicarCotizacion, cambiarEstado } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { puedeCotizar } from '../lib/accesoProduccion'
 import { useSyncPolling } from '../lib/useSyncPolling'
@@ -20,6 +20,95 @@ function StatusBadge({ estado }) {
     <span className={'badge ' + def.cls}>
       <span className="dot"></span>
       {def.label}
+    </span>
+  )
+}
+
+// Estado editable desde el listado: clic en la píldora → menú con los cuatro
+// estados para elegir directo (sin recorrer un ciclo). "Convertida" no se
+// toca: esa COT ya es una OP. El menú usa position: fixed para no quedar
+// recortado por el scroll de la tabla.
+const ESTADOS_ELEGIBLES = STATUS_DEFS.filter(s => s.id !== 'convertida')
+
+function EstadoEditable({ cot, onCambiar }) {
+  const [menu, setMenu] = useState(null) // { top, left }
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const ref = useRef(null)
+
+  useEffect(() => {
+    if (!menu) return
+    const cerrar = (e) => { if (!ref.current?.contains(e.target)) setMenu(null) }
+    const esc = (e) => { if (e.key === 'Escape') setMenu(null) }
+    const alScroll = () => setMenu(null)
+    document.addEventListener('mousedown', cerrar)
+    document.addEventListener('keydown', esc)
+    window.addEventListener('scroll', alScroll, true)
+    return () => {
+      document.removeEventListener('mousedown', cerrar)
+      document.removeEventListener('keydown', esc)
+      window.removeEventListener('scroll', alScroll, true)
+    }
+  }, [menu])
+
+  if (cot.estado === 'convertida') return <StatusBadge estado={cot.estado} />
+
+  const abrir = (e) => {
+    e.stopPropagation()
+    if (menu) { setMenu(null); return }
+    const r = e.currentTarget.getBoundingClientRect()
+    setMenu({ top: r.bottom + 4, left: r.left + r.width / 2 })
+  }
+
+  const elegir = async (e, estado) => {
+    e.stopPropagation()
+    setMenu(null)
+    if (estado === cot.estado) return
+    setGuardando(true)
+    setError('')
+    try {
+      const actualizada = await cambiarEstado(cot.id, estado)
+      if (actualizada?.estado !== estado) throw new Error(actualizada?.error || 'El servidor no aceptó el cambio.')
+      onCambiar(cot.id, actualizada.estado)
+    } catch (err) {
+      const m = err.message || ''
+      setError(m.includes('403') ? 'No tienes permiso para cambiar el estado.'
+        : m.startsWith('HTTP') ? 'No se pudo cambiar el estado. Intenta de nuevo.' : m)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  const def = STATUS_DEFS.find(s => s.id === cot.estado)
+  return (
+    <span ref={ref} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
+      <button
+        type="button"
+        className={'badge estado-editable ' + (def?.cls || '')}
+        onClick={abrir}
+        disabled={guardando}
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        title="Cambiar estado"
+      >
+        <span className="dot"></span>
+        {guardando ? 'Guardando…' : (def?.label || cot.estado)}
+        <span className="estado-caret" aria-hidden="true">▾</span>
+      </button>
+      {error && <span style={{ fontSize: 10.5, color: 'var(--danger, #c0392b)', marginTop: 3, maxWidth: 160 }}>{error}</span>}
+      {menu && (
+        <div role="menu" className="estado-menu" style={{ top: menu.top, left: menu.left }}
+          onClick={e => e.stopPropagation()}>
+          {ESTADOS_ELEGIBLES.map(s => (
+            <button key={s.id} type="button" role="menuitemradio" aria-checked={s.id === cot.estado}
+              className={'estado-menu-item' + (s.id === cot.estado ? ' actual' : '')}
+              onClick={e => elegir(e, s.id)}>
+              <span className={'badge ' + s.cls}><span className="dot"></span>{s.label}</span>
+              {s.id === cot.estado && <Icon.Check />}
+            </button>
+          ))}
+        </div>
+      )}
     </span>
   )
 }
@@ -321,7 +410,10 @@ export default function CotizacionList() {
                         </span>
                       </td>
                       <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                        <StatusBadge estado={cot.estado} />
+                        {puedeEditar
+                          ? <EstadoEditable cot={cot} onCambiar={(cid, estado) =>
+                              setCotizaciones(prev => prev.map(c => (c.id === cid ? { ...c, estado } : c)))} />
+                          : <StatusBadge estado={cot.estado} />}
                       </td>
                       <td style={{ padding: '12px 8px', whiteSpace: 'nowrap', width: 1 }}>
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>

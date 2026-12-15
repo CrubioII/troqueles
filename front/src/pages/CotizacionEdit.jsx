@@ -5,15 +5,28 @@ import { fmtCOP, fmtNum, CONDICIONES_PAGO, Section } from '../components/core'
 import { SectionGenerales, SectionPapel, SectionProcesos, SectionCondiciones, SectionAcciones } from '../components/sections'
 import LiquidationPanel from '../components/LiquidationPanel'
 import { useAutosave } from '../hooks/useAutosave'
-import { getCotizacion, getPapeles, createCotizacion, updateCotizacion, cambiarEstado, updateCliente, deleteCotizacion, crearOpDesdeCotizacion } from '../api'
+import { getCotizacion, getSiguienteNumeroCotizacion, getPapeles, createCotizacion, updateCotizacion, cambiarEstado, updateCliente, deleteCotizacion, crearOpDesdeCotizacion } from '../api'
 import { crearClienteConGuard } from '../lib/clienteDedup'
 import { isValidEmail } from '../lib/validation'
 import { useAuth } from '../context/AuthContext'
 import { puedeCotizar } from '../lib/accesoProduccion'
 import { buildDefaultProcesos, buildBlankState, docToState, stateToDoc, seedProcesosFromApi, computeCalc } from '../lib/opQuoteShared'
 
-const apiToState = (cot, papelCatalog) => docToState(cot, papelCatalog, 'cot')
-const stateToApi = (d, procesos) => stateToDoc(d, procesos, 'cot')
+// Las cotizaciones siempre son para cliente final: el cliente terciario solo
+// existe en las OP que arman los operadores de planta / troqueles.
+// Cotizaciones abiertas en esta sesión (pestañas): se guardan en sessionStorage
+// para que al salir de la pantalla (p. ej. a "Enviar al cliente") y volver,
+// sigan todas ahí. Solo ids: lo que no está guardado aún no tiene id.
+const SESION_KEY = 'cotizaciones.sesion'
+const leerSesion = () => {
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(SESION_KEY) || '[]')
+    return Array.isArray(ids) ? ids.filter(n => Number.isInteger(n)) : []
+  } catch { return [] }
+}
+
+const apiToState = (cot, papelCatalog) => ({ ...docToState(cot, papelCatalog, 'cot'), tipoCliente: 'final' })
+const stateToApi = (d, procesos) => stateToDoc({ ...d, tipoCliente: 'final' }, procesos, 'cot')
 const emailErrorMessage = 'El correo necesita un dominio completo, por ejemplo nombre@empresa.com. Corrígelo o deja el campo vacío.'
 const clientFields = (cot) => ({
   cliente: cot.cliente_nombre || '',
@@ -21,7 +34,7 @@ const clientFields = (cot) => ({
   clienteEmail: cot.cliente_email || '',
   clienteTelefono: cot.cliente_telefono || '',
   clienteNit: cot.cliente_nit || '',
-  tipoCliente: cot.tipo_cliente || 'final',
+  tipoCliente: 'final',
 })
 
 export default function CotizacionEdit() {
@@ -53,28 +66,46 @@ export default function CotizacionEdit() {
   const setProc = (pid, patch) => setProcesos(prev => ({ ...prev, [pid]: { ...prev[pid], ...patch } }))
   const toggle = (k) => setOpen(o => ({ ...o, [k]: !o[k] }))
 
-  // Load papers + cotización (if editing)
+  // Consecutivo de una cotización aún sin guardar: vista previa del número que
+  // asignará el servidor al primer guardado (no se reserva).
+  const previsualizarNumero = (tabKey) => {
+    getSiguienteNumeroCotizacion()
+      .then(({ numero }) => {
+        if (!numero) return
+        setData(prev => (prev.id ? prev : { ...prev, numero }))
+        setTabs(prev => prev.map(tab => (tab.key === tabKey && !tab.id && tab.data
+          ? { ...tab, data: { ...tab.data, numero } } : tab)))
+      })
+      .catch(() => {})
+  }
+
+  // Load papers + cotización (if editing). Si la cotización pertenece a la
+  // sesión guardada, se restauran también las demás pestañas.
   useEffect(() => {
-    const tasks = [getPapeles()]
-    if (!isNew) tasks.push(getCotizacion(id))
+    const sesion = leerSesion()
+    const ids = !isNew && sesion.includes(Number(id)) ? sesion : (isNew ? [] : [Number(id)])
+    const tasks = [getPapeles(), Promise.all(ids.map(cid => getCotizacion(cid).catch(() => null)))]
 
     Promise.all(tasks)
-      .then(([papeles, cot]) => {
+      .then(([papeles, cots]) => {
         setPapelCatalog(papeles.results || papeles)
+        const catalog = papeles.results || papeles
+        const loadedTabs = cots.filter(Boolean).map((cot, key) => ({
+          key, id: cot.id, data: apiToState(cot, catalog),
+          procesos: cot.procesos?.length ? seedProcesosFromApi(cot.procesos) : buildDefaultProcesos(),
+          originalEstado: cot.estado || 'borrador', ordenId: cot.orden_id || null,
+        }))
+        const actual = loadedTabs.find(tab => tab.id === Number(id))
 
-        if (cot) {
-          const catalog = papeles.results || papeles
-          const loadedData = apiToState(cot, catalog)
-          setData(loadedData)
-          setOriginalEstado(cot.estado || 'borrador')
-          setOrdenId(cot.orden_id || null)
-
-          // Seed procesos from API data if present
-          const loadedProcesos = cot.procesos?.length ? seedProcesosFromApi(cot.procesos) : buildDefaultProcesos()
-          setProcesos(loadedProcesos)
-          setTabs([{ key: 0, id: cot.id, data: loadedData, procesos: loadedProcesos,
-            originalEstado: cot.estado || 'borrador', ordenId: cot.orden_id || null }])
-        } else if (papeles.results || papeles) {
+        if (actual) {
+          setData(actual.data)
+          setOriginalEstado(actual.originalEstado)
+          setOrdenId(actual.ordenId)
+          setProcesos(actual.procesos)
+          setTabs(loadedTabs)
+          setActiveTab(actual.key)
+        } else if (isNew) {
+          previsualizarNumero(0)
           // For new cotización: default to first paper in catalog
           const catalog = papeles.results || papeles
           if (catalog.length > 0) {
@@ -87,6 +118,12 @@ export default function CotizacionEdit() {
       .finally(() => setLoading(false))
   }, [id])
 
+  useEffect(() => {
+    if (loading) return
+    const ids = tabs.map(tab => (tab.key === activeTab ? d.id : tab.id)).filter(Boolean)
+    sessionStorage.setItem(SESION_KEY, JSON.stringify(Array.from(new Set(ids))))
+  }, [tabs, activeTab, d.id, loading])
+
   // ============ Calculations ============
   const calc = useMemo(() => computeCalc(d, procesos), [d, procesos])
   const isConvertida = (originalEstado || d.estado) === 'convertida'
@@ -97,6 +134,11 @@ export default function CotizacionEdit() {
     setSaveError(null)
     try {
       if (emailError) throw new Error(emailError)
+      if (d.papelId === 'manual' && !(d.papelManualNombre || '').trim()) {
+        const campo = document.getElementById('papel-manual-nombre')
+        if (campo) { campo.scrollIntoView({ behavior: 'smooth', block: 'center' }); campo.focus({ preventScroll: true }) }
+        throw new Error('Falta el nombre del papel. En la calculadora de papel elegiste “+ Otro papel”: escribe cuál es en “Tipo de papel”, o elige un papel de la lista.')
+      }
       let clienteId = d.clienteId
       if (!clienteId) {
         if (!d.cliente.trim()) throw new Error('El campo Cliente es obligatorio')
@@ -152,7 +194,7 @@ export default function CotizacionEdit() {
 
   const { status: saveStatus, retry: retrySave, flush: flushSave, markPristine } = useAutosave(
     useMemo(() => {
-      const { id, numero, estado, ...dComparable } = d
+      const { id, numero, ...dComparable } = d
       return { d: dComparable, procesos }
     }, [d, procesos]),
     () => save(),
@@ -227,7 +269,7 @@ export default function CotizacionEdit() {
         ...(firstPaper ? { papelId: String(firstPaper.id), precioPliego: parseFloat(firstPaper.precio) } : {}),
         ...(saved ? clientFields(saved) : {
           cliente: d.cliente, clienteId: d.clienteId, clienteEmail: d.clienteEmail,
-          clienteTelefono: d.clienteTelefono, clienteNit: d.clienteNit, tipoCliente: d.tipoCliente,
+          clienteTelefono: d.clienteTelefono, clienteNit: d.clienteNit, tipoCliente: 'final',
         }),
       }
       const nextProcesos = buildDefaultProcesos()
@@ -235,6 +277,7 @@ export default function CotizacionEdit() {
       setTabs(prev => [...prev, { key, id: null, data: nextData, procesos: nextProcesos,
         originalEstado: 'borrador', ordenId: null }])
       activateTab({ key, id: null, data: nextData, procesos: nextProcesos })
+      previsualizarNumero(key)
     } catch {
       // Keep the current quote open so its unsaved edits are not lost.
     } finally {
@@ -315,7 +358,10 @@ export default function CotizacionEdit() {
             <Icon.ArrowLeft /> Cotizaciones
           </button>
           <span className="div">/</span>
-          <div className="mod mono">{d.numero}</div>
+          <div className="mod mono" title={d.id ? undefined : 'Número provisional: se confirma al guardar'}>
+            {d.numero}
+            {!d.id && <span style={{ fontSize: 10, fontWeight: 400, color: 'var(--ink-3)', marginLeft: 6 }}>(provisional)</span>}
+          </div>
         </div>
         <div className="topbar-right">
           <button
@@ -354,7 +400,7 @@ export default function CotizacionEdit() {
                 color: current ? 'var(--accent)' : 'var(--ink)',
                 fontWeight: current ? 700 : 400 }}
             >
-              {quote?.id ? quote.numero : `Nueva ${tab.key + 1}`}
+              {quote?.id || (quote?.numero && !quote.numero.includes('?')) ? quote.numero : `Nueva ${tab.key + 1}`}
               {quote?.referencia ? ` · ${quote.referencia.slice(0, 28)}` : ''}
             </button>
           )
@@ -415,7 +461,7 @@ export default function CotizacionEdit() {
               <span>· Cantidad:</span> <span className="v mono">{fmtNum(d.cantidad)}</span>
             </>}
           >
-            <SectionGenerales d={d} set={set} emailError={emailError} />
+            <SectionGenerales d={d} set={set} emailError={emailError} showTipoCliente={false} />
           </Section>
 
           <Section
@@ -492,6 +538,7 @@ export default function CotizacionEdit() {
             <LiquidationPanel
                 d={d} set={set} calc={calc} procesos={procesos}
                 saveStatus={saveStatus} onRetrySave={retrySave} sending={sending}
+                saveError={saveError}
                 originalEstado={originalEstado}
                 onSaveAndSend={handleSaveAndSend}
               />

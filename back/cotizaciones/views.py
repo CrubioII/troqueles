@@ -1489,6 +1489,28 @@ class PapelViewSet(viewsets.ModelViewSet):
         return qs
 
 
+def _siguiente_pk(model):
+    """Próximo id que dará la secuencia de `model`, sin consumirla.
+
+    Postgres: lee last_value/is_called de la secuencia (no salta números
+    aunque se hayan borrado las últimas filas). SQLite: sqlite_sequence."""
+    table = model._meta.db_table
+    with connection.cursor() as cur:
+        if connection.vendor == "postgresql":
+            cur.execute("SELECT pg_get_serial_sequence(%s, 'id')", [table])
+            seq = cur.fetchone()[0]
+            if seq:
+                cur.execute(f"SELECT last_value, is_called FROM {seq}")
+                last, called = cur.fetchone()
+                return last + 1 if called else last
+        elif connection.vendor == "sqlite":
+            cur.execute("SELECT seq FROM sqlite_sequence WHERE name = %s", [table])
+            row = cur.fetchone()
+            if row:
+                return row[0] + 1
+    return (model.objects.aggregate(m=Max("id"))["m"] or 0) + 1
+
+
 class CotizacionViewSet(viewsets.ModelViewSet):
     queryset = Cotizacion.objects.select_related("cliente", "papel").prefetch_related("procesos")
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -1525,6 +1547,15 @@ class CotizacionViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         _require_cotizar(request)
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=False, methods=["get"], url_path="siguiente_numero")
+    def siguiente_numero(self, request):
+        """GET /api/cotizaciones/siguiente_numero/ — consecutivo que tomará la
+        próxima COT. Solo vista previa: no reserva nada; el número real se asigna
+        al guardar (Cotizacion.save → COT-{pk}), así que puede variar si otra
+        persona guarda una cotización antes."""
+        _require_cotizar(request)
+        return Response({"numero": f"COT-{_siguiente_pk(Cotizacion):04d}"})
 
     @action(detail=True, methods=["post"], url_path="duplicar")
     def duplicar(self, request, pk=None):
@@ -1674,8 +1705,10 @@ class CotizacionViewSet(viewsets.ModelViewSet):
                 cotizacion=cot,
                 cliente=cot.cliente,
                 referencia=cot.referencia,
+                tamano=cot.tamano,
                 cantidad=cot.cantidad,
                 sobrante=cot.sobrante,
+                cavidades=cot.cavidades,
                 tipo_cliente=cot.tipo_cliente,
                 molde_ancho=cot.molde_ancho,
                 molde_alto=cot.molde_alto,
@@ -1725,7 +1758,9 @@ class DocumentoClienteViewSet(viewsets.ModelViewSet):
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
-        _require_admin(request)
+        # El documento cliente es el paso "Enviar al cliente" de la cotización:
+        # lo usa quien cotiza (Admin o Comercial).
+        _require_cotizar(request)
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -1739,6 +1774,12 @@ class DocumentoClienteViewSet(viewsets.ModelViewSet):
             qs = qs.filter(estado=estado)
         return qs
 
+    @action(detail=False, methods=["get"], url_path="siguiente_numero")
+    def siguiente_numero(self, request):
+        """GET /api/documentos/siguiente_numero/ — consecutivo que tomará el
+        próximo documento cliente (vista previa, no reserva: DC-{pk} al guardar)."""
+        return Response({"numero": f"DC-{_siguiente_pk(DocumentoCliente):04d}"})
+
     def _build_pdf_ctx(self, doc):
         return {
             "doc": doc,
@@ -1747,9 +1788,12 @@ class DocumentoClienteViewSet(viewsets.ModelViewSet):
                     "referencia": item.referencia,
                     "descripcion": item.descripcion,
                     "tamano_display": item.tamano_display,
+                    "especificaciones": item.especificaciones or [],
                     "cantidad": item.cantidad,
                     "valor_unitario": _fmt_cop(item.valor_unitario),
                     "valor_total": _fmt_cop(item.valor_total),
+                    # Sin precio cargado no se imprime "$ 0": solo la cantidad.
+                    "mostrar_precio": bool(item.valor_unitario or item.valor_total),
                 }
                 for item in doc.items.all()
             ],
@@ -2069,6 +2113,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             "op": op,
             "proc_rows": [{"nombre": p.get("nombre", ""), "detalle": str(p.get("detalle", ""))[:120]} for p in raw_rows],
             "unidades_por_pliego": request.data.get("unidades_por_pliego", ""),
+            "tamanos_por_pliego": request.data.get("tamanos_por_pliego", ""),
             "pliegos_necesarios": request.data.get("pliegos_necesarios", ""),
             "papel_referencia": request.data.get("papel_referencia", ""),
             "logo_uri": _logo_data_uri(),

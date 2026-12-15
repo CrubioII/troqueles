@@ -27,7 +27,10 @@ function fmtRelativo(iso) {
  * un aviso nuevo salta un popup, y si el Admin lo cierra el aviso queda en la
  * campana con el contador de pendientes.
  */
-export function CampanaNotificaciones({ compact = false }) {
+// `compact`: icon-only bell in the mobile topbar (panel drops down to the left).
+// `rail`: icon-only bell in the collapsed desktop sidebar (panel opens upward
+// to the right, like the full sidebar bell).
+export function CampanaNotificaciones({ compact = false, rail = false }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
@@ -112,21 +115,22 @@ export function CampanaNotificaciones({ compact = false }) {
         type="button"
         onClick={() => setAbierto(o => !o)}
         aria-label={n ? `${n} notificaciones sin leer` : 'Notificaciones'}
+        title={rail ? 'Notificaciones' : undefined}
         style={{
           position: 'relative', background: 'transparent',
           border: compact ? 'none' : '1px solid var(--line)',
           borderRadius: compact ? 6 : 8,
           cursor: 'pointer', color: n ? 'var(--ink)' : 'var(--ink-3)',
-          padding: compact ? 6 : '6px 10px',
+          padding: compact ? 6 : rail ? '6px 0' : '6px 10px',
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
           width: compact ? 'auto' : '100%', fontSize: 12,
         }}
       >
         <Icon.Bell width={compact ? 17 : 15} height={compact ? 17 : 15} />
-        {!compact && <span>Notificaciones</span>}
+        {!compact && !rail && <span>Notificaciones</span>}
         {n > 0 && (
           <span style={{
-            position: 'absolute', top: compact ? 2 : 3, right: compact ? 2 : 6,
+            position: 'absolute', top: compact ? 2 : 3, right: compact ? 2 : rail ? 1 : 6,
             minWidth: 15, height: 15, padding: '0 4px', borderRadius: 8,
             background: 'var(--danger, #c0392b)', color: '#fff',
             fontSize: 9, fontWeight: 700, lineHeight: '15px', textAlign: 'center',

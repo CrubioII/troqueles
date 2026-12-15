@@ -60,7 +60,7 @@ function AppRoutes() {
         <Route path="/" element={<AdminRoute><Dashboard /></AdminRoute>} />
         <Route path="/cotizaciones" element={<RolRoute check={puedeCotizar}><CotizacionList /></RolRoute>} />
         <Route path="/cotizaciones/:id" element={<RolRoute check={puedeCotizar}><CotizacionEdit /></RolRoute>} />
-        <Route path="/documentos/:id" element={<AdminRoute><DocumentoClienteEdit /></AdminRoute>} />
+        <Route path="/documentos/:id" element={<RolRoute check={puedeCotizar}><DocumentoClienteEdit /></RolRoute>} />
         {/* Solo General (o Admin): crea y edita OPs directas. La pantalla le
             oculta lo monetario al Operador y el backend le cierra las OPs
             que vienen de una COT. Guillotina/Estaciones/Troquelador no entran. */}

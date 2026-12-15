@@ -4,13 +4,14 @@ import { Icon } from '../components/Icons'
 import { fmtCOP, fmtNum, CONDICIONES_PAGO, SaveStatus } from '../components/core'
 import { useAutosave } from '../hooks/useAutosave'
 import {
-  getClientes,
+  getClientes, getPapeles, getSiguienteNumeroDocumento,
   getCotizacion, getCotizaciones,
   getDocumento, createDocumento, updateDocumento, deleteDocumento,
   pdfDocumento, enviarDocumento,
 } from '../api'
 import { crearClienteConGuard, exactClientMatch } from '../lib/clienteDedup'
 import { saveBlob } from '../lib/download'
+import { especificacionesParaCliente } from '../lib/opQuoteShared'
 
 const DEFAULT_NOTA = 'En la presente cotización No incluye el impuesto del IVA, el cliente debe suministrar el diseño de logotipo e impresión.'
 
@@ -18,7 +19,7 @@ function buildBlank() {
   const today = new Date().toISOString().slice(0, 10)
   return {
     id: null,
-    numero: 'DC-????',
+    numero: '',
     fecha: today,
     cliente: '',
     clienteId: null,
@@ -42,6 +43,7 @@ function newItem(overrides = {}) {
     referencia: '',
     descripcion: '',
     tamanoDisplay: '',
+    especificaciones: [],
     cantidad: 0,
     valorUnitario: 0,
     valorTotal: 0,
@@ -49,15 +51,24 @@ function newItem(overrides = {}) {
   }
 }
 
-function cotToItem(cot, fallbackVu = 0, fallbackVt = 0) {
-  const ancho = parseFloat(cot.molde_ancho) || 0
-  const alto = parseFloat(cot.molde_alto) || 0
+// Catálogo de papeles para nombrar el material en la descripción (una sola
+// carga por sesión; si falla, la descripción sale sin el papel del catálogo).
+let papelesPromise = null
+const cargarPapeles = () => {
+  papelesPromise = papelesPromise || getPapeles().then(r => r.results || r).catch(() => { papelesPromise = null; return [] })
+  return papelesPromise
+}
+
+// El tamaño es el que se escribió en Datos generales de la cotización (no las
+// dimensiones del molde) y la descripción lista lo que lleva el producto, sin precios.
+function cotToItem(cot, papeles = [], fallbackVu = 0, fallbackVt = 0) {
   return newItem({
     cotizacion: cot.id,
     cotizacionNumero: cot.numero || '',
     referencia: cot.referencia || '',
-    descripcion: cot.observaciones || '',
-    tamanoDisplay: ancho > 0 && alto > 0 ? `${ancho} × ${alto} cm` : '',
+    especificaciones: especificacionesParaCliente(cot, papeles),
+    descripcion: (cot.observaciones || '').trim(),
+    tamanoDisplay: (cot.tamano || '').trim(),
     cantidad: cot.cantidad || 0,
     valorUnitario: parseFloat(cot.valor_unitario_efectivo ?? cot.valor_unitario_override) || fallbackVu,
     valorTotal: parseFloat(cot.valor_total_efectivo ?? cot.valor_total_override) || fallbackVt,
@@ -67,7 +78,7 @@ function cotToItem(cot, fallbackVu = 0, fallbackVt = 0) {
 function apiToState(doc) {
   return {
     id: doc.id,
-    numero: doc.numero || 'DC-????',
+    numero: doc.numero || '',
     fecha: doc.fecha || '',
     cliente: doc.cliente_nombre || '',
     clienteId: doc.cliente || null,
@@ -87,6 +98,7 @@ function apiToState(doc) {
       referencia: item.referencia || '',
       descripcion: item.descripcion || '',
       tamanoDisplay: item.tamano_display || '',
+      especificaciones: Array.isArray(item.especificaciones) ? item.especificaciones : [],
       cantidad: item.cantidad || 0,
       valorUnitario: parseFloat(item.valor_unitario) || 0,
       valorTotal: parseFloat(item.valor_total) || 0,
@@ -109,6 +121,7 @@ function stateToApi(d) {
       referencia: item.referencia,
       descripcion: item.descripcion,
       tamano_display: item.tamanoDisplay,
+      especificaciones: (item.especificaciones || []).map(e => e.trim()).filter(Boolean),
       cantidad: item.cantidad,
       valor_unitario: item.valorUnitario,
       valor_total: item.valorTotal,
@@ -119,6 +132,33 @@ function stateToApi(d) {
 
 function triggerBlobDownload(blob, filename) {
   saveBlob(blob, filename)
+}
+
+// ── Especificaciones: lista de viñetas editable ──
+function EspecificacionesEditor({ value, onChange }) {
+  const update = (i, v) => onChange(value.map((x, j) => (j === i ? v : x)))
+  const remove = (i) => onChange(value.filter((_, j) => j !== i))
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <label className="field-label">Servicios incluidos</label>
+      <div className="dc-specs">
+        {value.length === 0 && (
+          <div className="muted" style={{ fontSize: 12, padding: '4px 2px' }}>Sin servicios. Agrega lo que lleva el producto.</div>
+        )}
+        {value.map((txt, i) => (
+          <div key={i} className="dc-spec-row">
+            <span className="dc-spec-bullet" aria-hidden="true" />
+            <input className="input" value={txt} placeholder="Ej. Impresión full color por 2 lados"
+              onChange={e => update(i, e.target.value)} />
+            <button type="button" className="btn" title="Quitar" style={{ padding: '4px 8px' }}
+              onClick={() => remove(i)}><Icon.X /></button>
+          </div>
+        ))}
+        <button type="button" className="btn" style={{ alignSelf: 'flex-start', fontSize: 12 }}
+          onClick={() => onChange([...value, ''])}>+ Agregar servicio</button>
+      </div>
+    </div>
+  )
 }
 
 // ── Client autocomplete ──
@@ -405,10 +445,14 @@ export default function DocumentoClienteEdit() {
         .finally(() => setLoading(false))
       return
     }
+    // Consecutivo que tomará el documento al guardarse (vista previa)
+    getSiguienteNumeroDocumento()
+      .then(({ numero }) => numero && setData(prev => (prev.id ? prev : { ...prev, numero })))
+      .catch(() => {})
     if (cotIds.length > 0) {
       const vuParam = parseFloat(searchParams.get('vu')) || 0
       const vtParam = parseFloat(searchParams.get('vt')) || 0
-      Promise.all(cotIds.map(cid => getCotizacion(cid))).then(cots => {
+      Promise.all([cargarPapeles(), ...cotIds.map(cid => getCotizacion(cid))]).then(([papeles, ...cots]) => {
         if (!cots.length) return
         const primary = cots[0]
         set({
@@ -421,6 +465,7 @@ export default function DocumentoClienteEdit() {
           condicionCustom: primary.condicion_custom || '',
           items: cots.map((cot, idx) => cotToItem(
             cot,
+            papeles,
             cots.length === 1 && idx === 0 ? vuParam : 0,
             cots.length === 1 && idx === 0 ? vtParam : 0,
           )),
@@ -451,8 +496,8 @@ export default function DocumentoClienteEdit() {
   const handleImport = async (cotId) => {
     setShowImport(false)
     try {
-      const cot = await getCotizacion(cotId)
-      const imported = cotToItem(cot)
+      const [cot, papeles] = await Promise.all([getCotizacion(cotId), cargarPapeles()])
+      const imported = cotToItem(cot, papeles)
       if (importTarget !== null) {
         setData(prev => ({
           ...prev,
@@ -548,7 +593,7 @@ export default function DocumentoClienteEdit() {
             <Icon.ArrowLeft /> {sourceCotId ? 'Cotización' : 'Cotizaciones'}
           </button>
           <span className="div">/</span>
-          <div className="mod mono">{d.numero}</div>
+          <div className="mod mono" title={d.id ? undefined : 'Consecutivo que tomará el documento al guardarlo'}>{d.numero}</div>
           {d.estado === 'enviado' && (
             <span className="badge sent" style={{ marginLeft: 8 }}><span className="dot"></span>Enviado</span>
           )}
@@ -683,11 +728,16 @@ export default function DocumentoClienteEdit() {
                   </div>
                 </div>
 
-                {/* Row 2: descripción */}
+                {/* Row 2: especificaciones (viñetas) */}
+                <EspecificacionesEditor
+                  value={item.especificaciones || []}
+                  onChange={especificaciones => updateItem(idx, { especificaciones })} />
+
+                {/* Row 3: observaciones */}
                 <div style={{ marginBottom: 10 }}>
-                  <label className="field-label">Descripción del producto</label>
+                  <label className="field-label">Observaciones</label>
                   <textarea className="textarea" rows={2}
-                    placeholder="ej. Elaborada en cartón M 270 gramos, impresión 1 color (CMYK) sin acabados"
+                    placeholder="Notas adicionales sobre este producto (opcional)"
                     value={item.descripcion}
                     onChange={e => updateItem(idx, { descripcion: e.target.value })} />
                 </div>

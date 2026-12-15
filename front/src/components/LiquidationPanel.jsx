@@ -29,7 +29,7 @@ function LiqInput({ value, onChange, isOverridden, onReset, big }) {
 }
 
 export default function LiquidationPanel({
-  d, set, calc, onSaveAndSend, saveStatus, onRetrySave, sending, originalEstado,
+  d, set, calc, onSaveAndSend, saveStatus, onRetrySave, sending, originalEstado, saveError = null,
   mode = 'cot', locked = false, onPdfAdmin, onPdfProduccion, procesos = null,
 }) {
   const isOp = mode === 'op'
@@ -319,8 +319,13 @@ export default function LiquidationPanel({
           {!isConvertida && (
             <button className="btn" style={{ fontSize: 11 }} onClick={onRetrySave} disabled={saving}>Guardar</button>
           )}
-          <SaveStatus status={saveStatus} onRetry={onRetrySave} />
+          {!saveError && <SaveStatus status={saveStatus} onRetry={onRetrySave} />}
         </div>
+        {saveError && (
+          <div role="alert" className="liq-error">
+            <strong>No se guardó.</strong> {saveError}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
           {isOp ? (
             <>

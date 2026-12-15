@@ -62,6 +62,10 @@ PROCESO_EXTRAS_DINERO = frozenset({
     "tiroValorBase", "retiroValorBase",
     "costoTiro", "costoRetiro",
     "tiroPrecioM2", "retiroPrecioM2",
+    # Impresión: precio de cada color ({id: precio}) y de las planchas
+    "tiroColoresPrecios", "retiroColoresPrecios", "planchasPrecio",
+    # Cobros adicionales dentro de un proceso (valor unitario / valor)
+    "mantillasPrecio", "positivoPrecio", "clisetsPrecio", "colaminadoPrecio",
 })
 
 
@@ -132,8 +136,8 @@ class CotizacionSerializer(serializers.ModelSerializer):
         fields = [
             "id", "numero", "fecha",
             "cliente", "cliente_nombre", "cliente_email", "cliente_telefono", "cliente_nit",
-            "referencia", "cantidad", "sobrante", "tipo_cliente", "estado",
-            "molde_ancho", "molde_alto",
+            "referencia", "tamano", "cantidad", "sobrante", "tipo_cliente", "estado",
+            "cavidades", "molde_ancho", "molde_alto",
             "pliego_tipo", "pliego_w", "pliego_h",
             "papel", "papel_manual_nombre", "precio_pliego", "costo_papel_override",
             "corte_inicial_active", "corte_inicial_precio",
@@ -214,8 +218,14 @@ class DocumentoClienteItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentoClienteItem
         fields = ["id", "cotizacion", "referencia", "descripcion", "tamano_display",
-                  "cantidad", "valor_unitario", "valor_total", "orden"]
+                  "especificaciones", "cantidad", "valor_unitario", "valor_total", "orden"]
         read_only_fields = ["id"]
+
+    def validate_especificaciones(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Debe ser una lista de textos.")
+        limpias = [str(v).strip()[:200] for v in value if str(v).strip()]
+        return limpias[:30]
 
 
 class DocumentoClienteSerializer(serializers.ModelSerializer):
@@ -403,7 +413,7 @@ class OrdenSerializer(serializers.ModelSerializer):
             "cotizacion", "cotizacion_numero",
             "cliente", "cliente_nombre", "cliente_email", "cliente_telefono", "cliente_nit",
             "referencia", "tamano", "cantidad", "sobrante", "tipo_cliente",
-            "molde_ancho", "molde_alto",
+            "cavidades", "molde_ancho", "molde_alto",
             "pliego_tipo", "pliego_w", "pliego_h",
             "papel", "papel_manual_nombre", "precio_pliego", "costo_papel_override",
             "corte_inicial_active", "corte_inicial_precio",

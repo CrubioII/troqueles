@@ -169,6 +169,12 @@ export const getClientePerfil = (id) =>
 export const getCotizaciones = (params = '') =>
   apiFetch(`${BASE}/cotizaciones/${params}`).then(json)
 
+export const getSiguienteNumeroCotizacion = () =>
+  apiFetch(`${BASE}/cotizaciones/siguiente_numero/`).then(json)
+
+export const getSiguienteNumeroDocumento = () =>
+  apiFetch(`${BASE}/documentos/siguiente_numero/`).then(json)
+
 export const getCotizacion = (id) =>
   apiFetch(`${BASE}/cotizaciones/${id}/`).then(json)
 
@@ -344,6 +350,8 @@ export const pdfOpProduccion = (id, calc, papelReferencia = '') =>
     body: JSON.stringify({
       proc_rows: (calc?.procRows || []).map(p => ({ nombre: p.nombre, detalle: p.detalleUnidades || '' })),
       unidades_por_pliego: calc?.unidadesPorPliego ?? '',
+      tamanos_por_pliego: calc?.tamanosPorPliego ?? '',
+      cavidades: calc?.cavidades ?? 1,
       pliegos_necesarios: calc?.pliegosNecesarios ?? '',
       papel_referencia: papelReferencia,
     }),

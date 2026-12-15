@@ -2,6 +2,7 @@ import re
 import unicodedata
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
@@ -119,8 +120,9 @@ class Cliente(models.Model):
 
 class Papel(models.Model):
     nombre = models.CharField(max_length=100)
-    gramaje = models.PositiveIntegerField(help_text="g/m²")
-    material = models.CharField(max_length=100)
+    # 0 = no aplica (cartones que se piden por calibre o tipo, no por gramaje)
+    gramaje = models.PositiveIntegerField(default=0, help_text="g/m² · 0 si no aplica")
+    material = models.CharField(max_length=100, blank=True, default="")
     precio = models.DecimalField(max_digits=10, decimal_places=2, help_text="COP por pliego")
     activo = models.BooleanField(default=True)
 
@@ -128,7 +130,8 @@ class Papel(models.Model):
         ordering = ["nombre", "gramaje"]
 
     def __str__(self):
-        return f"{self.nombre} {self.gramaje}g · {self.material}"
+        txt = f"{self.nombre} {self.gramaje} g" if self.gramaje else self.nombre
+        return f"{txt} · {self.material}" if self.material else txt
 
 
 class Cotizacion(models.Model):
@@ -160,12 +163,18 @@ class Cotizacion(models.Model):
     fecha = models.DateField()
     cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT, related_name="cotizaciones")
     referencia = models.CharField(max_length=300)
+    # Tamaño del producto terminado, texto libre ("14cm x 25cm"): es el que ve el
+    # cliente, no las dimensiones del molde de la calculadora de papel.
+    tamano = models.CharField(max_length=200, blank=True, default="")
     cantidad = models.PositiveIntegerField()
     sobrante = models.PositiveIntegerField(default=0)
     tipo_cliente = models.CharField(max_length=20, choices=TIPO_CLIENTE_CHOICES, default="final")
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="borrador")
 
     # Papel
+    # Jerarquía: pliego → tamaños (cuadros del molde en el pliego) → unidades
+    # (cavidades por tamaño). `cantidad` va en unidades; `sobrante` en tamaños.
+    cavidades = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
     molde_ancho = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     molde_alto = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     pliego_tipo = models.CharField(max_length=20, default="70x100")
@@ -275,6 +284,9 @@ class DocumentoClienteItem(models.Model):
     referencia = models.CharField(max_length=300)
     descripcion = models.TextField(blank=True, default="")
     tamano_display = models.CharField(max_length=200, blank=True, default="")
+    # Lo que lleva el producto, una viñeta por línea ("Papel Propalcote 300 g",
+    # "Impresión full color por 2 lados"…). `descripcion` queda como observaciones.
+    especificaciones = models.JSONField(default=list, blank=True)
     cantidad = models.PositiveIntegerField(default=0)
     valor_unitario = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     valor_total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
@@ -326,6 +338,9 @@ class OrdenProduccion(models.Model):
     tipo_cliente = models.CharField(max_length=20, choices=TIPO_CLIENTE_CHOICES, default="final")
 
     # Papel
+    # Jerarquía: pliego → tamaños (cuadros del molde en el pliego) → unidades
+    # (cavidades por tamaño). `cantidad` va en unidades; `sobrante` en tamaños.
+    cavidades = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
     molde_ancho = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     molde_alto = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     pliego_tipo = models.CharField(max_length=20, default="70x100")

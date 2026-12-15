@@ -2,7 +2,7 @@
 // Ambos documentos comparten el mismo shape de estado, calculadora de pliegos
 // y conversión API <-> estado; difieren solo en campos propios (estado de COT,
 // abono/cotizacionId de OP).
-import { PROCESS_GROUPS, fmtCOP, fmtNum } from '../components/core'
+import { PROCESS_GROUPS, DESGLOSES, fmtCOP, fmtNum, papelNombre } from '../components/core'
 
 // Modos de cobro por proceso: fijo (monto plano) o tarifa × unidades,
 // redondeando SIEMPRE hacia arriba (107.896 uds → 108 millares).
@@ -26,6 +26,148 @@ export function applyChargeMode(mode, rate, cantidadProduccion) {
     detalle: `${fmtNum(unidades)} ${def.unidad} × ${fmtCOP(tarifa)}`,
     detalleUnidades: `${fmtNum(unidades)} ${def.unidad}`,
   }
+}
+
+// ── Impresión por colores ──────────────────────────────────────────────────
+// Cada lado (tiro / retiro) se cobra así:
+//   · Full color (CMYK): un solo valor por las cuatro tintas (con modo de cobro).
+//   · Colores sueltos: una lista que se arma con "+ Agregar color", cada color
+//     con su nombre y su propio precio (Negro $X, Amarillo $Y, Pantone $Z…).
+// Se pueden combinar (CMYK + un Pantone). Las planchas van una por color:
+// CMYK = 4 planchas.
+export const PLANCHA_TAMANOS = [
+  { id: 'pliego', label: 'Pliego · 70 × 100' },
+  { id: 'medio',  label: 'Medio pliego · 50 × 70' },
+  { id: 'cuarto', label: 'Cuarto de pliego · 50 × 35' },
+]
+
+export const COLORES_SUGERIDOS = ['Negro', 'Cyan', 'Magenta', 'Amarillo', 'Rojo', 'Azul', 'Verde', 'Blanco', 'Dorado', 'Plateado', 'Pantone ']
+
+export function nuevoIdColor() {
+  return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
+
+// Impresión guardada con el formato anterior (tiroTipo "1 color" / "Full Color"
+// + un solo costo) → formato actual. Idempotente: si ya trae `tiroCmyk`, no toca.
+export function normalizarImpresion(p) {
+  if (!p) return p
+  const out = { ...p }
+  ;['tiro', 'retiro'].forEach(lado => {
+    if (out[`${lado}Cmyk`] !== undefined) return
+    const costoKey = lado === 'tiro' ? 'costoTiro' : 'costoRetiro'
+    const tipo = out[`${lado}Tipo`]
+    const esCmyk = tipo === 'Full Color'
+    out[`${lado}Cmyk`] = esCmyk
+    out[`${lado}ColoresLista`] = out[`${lado}ColoresLista`] || []
+    out[`${lado}ColoresPrecios`] = out[`${lado}ColoresPrecios`] || {}
+    if (!esCmyk && (out[`${lado}Colores`] || out[costoKey])) {
+      const id = nuevoIdColor()
+      out[`${lado}ColoresLista`] = [{ id, nombre: out[`${lado}Colores`] || tipo || 'Color' }]
+      out[`${lado}ColoresPrecios`] = { [id]: out[costoKey] || 0 }
+      out[costoKey] = 0
+      out[`${lado}ChargeMode`] = 'fijo'
+    }
+  })
+  return out
+}
+
+// Desglose de costos de Impresión (lo usan la fila de procesos y computeCalc).
+export function impresionDesglose(p, cantidadProduccion) {
+  const lados = ['tiro', 'retiro'].map(lado => {
+    const activo = !!p[`${lado}Active`]
+    const cmyk = !!p[`${lado}Cmyk`]
+    const cm = cmyk ? applyChargeMode(p[`${lado}ChargeMode`], p[`${lado}ValorBase`], cantidadProduccion) : null
+    const costoCmyk = cmyk ? (cm ? cm.costo : (p[lado === 'tiro' ? 'costoTiro' : 'costoRetiro'] || 0)) : 0
+    const precios = p[`${lado}ColoresPrecios`] || {}
+    const colores = (p[`${lado}ColoresLista`] || []).map(c => ({ ...c, precio: Number(precios[c.id]) || 0 }))
+    const costo = costoCmyk + colores.reduce((a, c) => a + c.precio, 0)
+    return { lado, activo, cmyk, cm, costoCmyk, colores, costo, numColores: (cmyk ? 4 : 0) + colores.length }
+  })
+  const coloresTotales = lados.reduce((acc, l) => acc + (l.activo ? l.numColores : 0), 0)
+  const planchasActivas = !!p.planchasActive
+  const planchasCantidad = p.planchasCantidad != null ? Number(p.planchasCantidad) || 0 : coloresTotales
+  const planchasPrecio = Number(p.planchasPrecio) || 0
+  const planchasCosto = planchasActivas ? Math.round(planchasCantidad * planchasPrecio) : 0
+  const total = lados.reduce((acc, l) => acc + (l.activo ? l.costo : 0), 0) + planchasCosto
+  return { lados, coloresTotales, planchasActivas, planchasCantidad, planchasPrecio, planchasCosto, total }
+}
+
+// Especificaciones para el documento que se envía al cliente: una viñeta por
+// cosa que lleva el producto ("Papel Propalcote 300 g", "Impresión full color
+// por 2 lados", "UV parcial"…). Nunca precios ni datos internos (diseñador,
+// mantillas, planchas, cortes). Recibe la cotización tal como la devuelve la
+// API y el catálogo de papeles.
+export function especificacionesParaCliente(cot, papeles = []) {
+  const procs = {}
+  ;(cot.procesos || []).forEach(p => { if (p.active) procs[p.proceso_id] = p.extras || {} })
+  const items = []
+
+  // "por 2 lados" si ambos lados llevan lo mismo; si no, un renglón por lado.
+  const porLados = (base, tiro, retiro) => {
+    if (tiro && retiro) {
+      if (tiro === retiro) items.push(`${base} ${tiro} por 2 lados`)
+      else items.push(`${base} ${tiro} por el tiro`, `${base} ${retiro} por el retiro`)
+    } else if (tiro || retiro) items.push(`${base} ${tiro || retiro} por 1 lado`)
+  }
+
+  const papel = cot.papel ? papeles.find(x => x.id === cot.papel) : null
+  const papelTxt = (papel ? papelNombre(papel) : (cot.papel_manual_nombre || '')).trim()
+  if (papelTxt) items.push(/^(papel|cart[oó]n)/i.test(papelTxt) ? papelTxt : `Papel ${papelTxt}`)
+
+  if (procs.impresion) {
+    const imp = normalizarImpresion(procs.impresion)
+    const lado = (l) => {
+      if (!imp[`${l}Active`]) return null
+      const tintas = (imp[`${l}ColoresLista`] || []).map(c => (c.nombre || '').trim()).filter(Boolean)
+      if (imp[`${l}Cmyk`]) return tintas.length ? `full color + ${tintas.join(', ')}` : 'full color'
+      if (!tintas.length) return null
+      return `a ${tintas.length} ${tintas.length === 1 ? 'tinta' : 'tintas'} (${tintas.join(', ')})`
+    }
+    porLados('Impresión', lado('tiro'), lado('retiro'))
+  }
+
+  if (procs.laminado) {
+    const l = procs.laminado
+    const lado = (x) => {
+      if (!l[`${x}Active`]) return null
+      const tipo = l[`${x}TipoLaminado`] || 'Mate'
+      if (tipo !== 'Metalizado') return tipo.toLowerCase()
+      const m = l[`${x}TipoMetalizado`] || 'Plateado'
+      const color = (m === 'Otros' ? (l[`${x}MetalizadoOtros`] || '') : m).trim().toLowerCase()
+      return color ? `metalizado ${color}` : 'metalizado'
+    }
+    porLados('Laminado', lado('tiro'), lado('retiro'))
+  }
+
+  if (procs.uvTotal) items.push('UV total')
+  if (procs.uvParcial) items.push('UV parcial')
+  if (procs.uvReserva) items.push('UV reserva')
+  if (procs.estampado) items.push('Estampado')
+  if (procs.troquelado || procs.troquel) items.push('Troquelado')
+  if (procs.terminado) items.push(procs.terminado.colaminadoActive ? 'Terminado con colaminado' : 'Terminado')
+  if (procs.pegante) items.push('Pegado')
+  if (procs.diseno) items.push('Diseño')
+  if (procs.muestra) items.push('Muestra')
+  if (procs.envio) items.push('Envío')
+  const otros = (procs.otros?.descripcion || '').trim()
+  if (otros) items.push(otros.charAt(0).toUpperCase() + otros.slice(1))
+  return items
+}
+
+// Cobros adicionales dentro de un proceso (mantillas, positivo, clisets,
+// colaminado). Solo cuentan los que aplican: por cantidad con cantidad > 0, o
+// la casilla marcada.
+export function desgloseItems(pdef, p) {
+  return (pdef.desglose || []).map(key => {
+    const def = DESGLOSES[key]
+    const precio = Number(p?.[`${key}Precio`]) || 0
+    if (def.porCantidad) {
+      const cantidad = Math.max(0, Number(p?.[`${key}Cantidad`]) || 0)
+      return { key, ...def, cantidad, precio, activo: cantidad > 0, costo: Math.round(cantidad * precio) }
+    }
+    const activo = !!p?.[`${key}Active`]
+    return { key, ...def, cantidad: 1, precio, activo, costo: activo ? precio : 0 }
+  })
 }
 
 // Build blank process state from PROCESS_GROUPS definitions
@@ -54,7 +196,7 @@ export function seedProcesosFromApi(apiProcesos) {
         active: p.active,
         costo: parseFloat(p.costo) || 0,
         costoOverride: p.costo_override != null ? parseFloat(p.costo_override) : null,
-        ...p.extras,
+        ...(p.proceso_id === 'impresion' ? normalizarImpresion(p.extras || {}) : p.extras),
       }
     }
   })
@@ -78,6 +220,7 @@ export function buildBlankState(kind = 'cot') {
     tamano: '',
     cantidad: 0,
     sobrante: 0,
+    cavidades: 1,
     tipoCliente: 'final',
 
     moldeAncho: 0,
@@ -131,6 +274,7 @@ export function docToState(doc, papelCatalog, kind = 'cot') {
     tamano: doc.tamano || '',
     cantidad: doc.cantidad || 0,
     sobrante: doc.sobrante || 0,
+    cavidades: Math.max(1, parseInt(doc.cavidades) || 1),
     tipoCliente: doc.tipo_cliente || 'final',
 
     moldeAncho: parseFloat(doc.molde_ancho) || 0,
@@ -206,6 +350,7 @@ export function stateToDoc(d, procesos, kind = 'cot') {
     tamano: d.tamano,
     cantidad: d.cantidad,
     sobrante: d.sobrante,
+    cavidades: Math.max(1, Math.round(d.cavidades || 1)),
     tipo_cliente: d.tipoCliente,
 
     molde_ancho: d.moldeAncho,
@@ -249,16 +394,28 @@ export function computeCalc(d, procesos) {
   const o1 = w > 0 && h > 0 ? Math.floor(pw / w) * Math.floor(ph / h) : 0
   const o2 = w > 0 && h > 0 ? Math.floor(pw / h) * Math.floor(ph / w) : 0
   let cols = 0, rows = 0, total = 0, unitW = w, unitH = h
-  if (o1 >= o2) {
+  if (!(w > 0 && h > 0 && pw > 0 && ph > 0)) {
+    // Sin medidas válidas no hay distribución (evita Infinity por división en 0)
+  } else if (o1 >= o2) {
     cols = Math.floor(pw / w); rows = Math.floor(ph / h); total = cols * rows; unitW = w; unitH = h
   } else {
     cols = Math.floor(pw / h); rows = Math.floor(ph / w); total = cols * rows; unitW = h; unitH = w
   }
-  const unidadesPorPliego = total
-  const cantidadProduccion = d.cantidad + (d.sobrante || 0)
-  const pliegosNecesarios = unidadesPorPliego > 0 ? Math.ceil(cantidadProduccion / unidadesPorPliego) : 0
+  // Jerarquía: pliego → tamaños (cuadros del molde en el pliego) → unidades
+  // (cavidades dentro de cada tamaño). La cantidad solicitada va en unidades;
+  // el sobrante va en tamaños.
+  const cavidades = Math.max(1, Math.round(d.cavidades || 1))
+  const tamanosPorPliego = total
+  const unidadesPorPliego = tamanosPorPliego * cavidades
+  const tamanosNecesarios = Math.ceil((d.cantidad || 0) / cavidades)
+  const sobranteTamanos = d.sobrante || 0
+  const tamanosTotales = tamanosNecesarios + sobranteTamanos
+  const unidadesTotales = tamanosTotales * cavidades
+  // Unidades que salen de producción (cobros por millar/centenar/unidad)
+  const cantidadProduccion = (d.cantidad || 0) + sobranteTamanos * cavidades
+  const pliegosNecesarios = tamanosPorPliego > 0 ? Math.ceil(tamanosTotales / tamanosPorPliego) : 0
   const areaPliego = pw * ph
-  const areaUsada = unidadesPorPliego * w * h
+  const areaUsada = tamanosPorPliego * w * h
   const desperdicio = areaPliego > 0 ? Math.max(0, (areaPliego - areaUsada) / areaPliego * 100) : 0
   const costoPapelAuto = pliegosNecesarios * d.precioPliego
   const costoPapel = d.costoPapelOverride !== null ? d.costoPapelOverride : costoPapelAuto
@@ -293,15 +450,29 @@ export function computeCalc(d, procesos) {
       procRows.push(row)
     }
     if (pdef.id === 'impresion') {
-      if (p.tiroActive) {
-        const cm = applyChargeMode(p.tiroChargeMode, p.tiroValorBase, cantidadProduccion)
-        const c = cm ? cm.costo : (p.costoTiro || 0)
-        addRow({ id: 'impresion-tiro', nombre: `Impresión · Tiro (${p.tiroTipo})`, ...(cm || {}), costo: c }, cm)
-      }
-      if (p.retiroActive) {
-        const cm = applyChargeMode(p.retiroChargeMode, p.retiroValorBase, cantidadProduccion)
-        const c = cm ? cm.costo : (p.costoRetiro || 0)
-        addRow({ id: 'impresion-retiro', nombre: `Impresión · Retiro (${p.retiroTipo})`, ...(cm || {}), costo: c }, cm)
+      const imp = impresionDesglose(p, cantidadProduccion)
+      imp.lados.forEach(l => {
+        if (!l.activo) return
+        const Lado = l.lado === 'tiro' ? 'Tiro' : 'Retiro'
+        if (l.cmyk) {
+          addRow({ id: `impresion-${l.lado}`, nombre: `Impresión · ${Lado} · Full color (CMYK)`,
+            ...(l.cm || {}), costo: l.costoCmyk }, l.cm)
+        }
+        l.colores.forEach(c => addRow({
+          id: `impresion-${l.lado}-color-${c.id}`,
+          nombre: `Impresión · ${Lado} · ${(c.nombre || '').trim() || 'Color sin nombre'}`,
+          costo: c.precio,
+        }, null))
+      })
+      if (imp.planchasActivas) {
+        const tam = PLANCHA_TAMANOS.find(t => t.id === p.planchasTamano)?.label || ''
+        addRow({
+          id: 'impresion-planchas',
+          nombre: `Planchas · ${fmtNum(imp.planchasCantidad)} × ${tam}`,
+          detalle: `${fmtNum(imp.planchasCantidad)} × ${fmtCOP(imp.planchasPrecio)}`,
+          detalleUnidades: `${fmtNum(imp.planchasCantidad)} planchas · ${tam}`,
+          costo: imp.planchasCosto,
+        }, null)
       }
       return
     }
@@ -317,6 +488,18 @@ export function computeCalc(d, procesos) {
     else if (pdef.autoCalc) costo = autoValues[pdef.id] || 0
     else costo = p.costo || 0
     addRow({ id: pdef.id, nombre: pdef.id === 'otros' && p.descripcion ? `Otros · ${p.descripcion}` : pdef.nombre, ...(cm || {}), costo }, cm)
+    desgloseItems(pdef, p).forEach(it => {
+      if (!it.activo || !it.costo) return
+      addRow({
+        id: `${pdef.id}-${it.key}`,
+        nombre: `${pdef.nombre} · ${it.label}${it.porCantidad ? ` (${fmtNum(it.cantidad)})` : ''}`,
+        ...(it.porCantidad ? {
+          detalle: `${fmtNum(it.cantidad)} × ${fmtCOP(it.precio)}`,
+          detalleUnidades: `${fmtNum(it.cantidad)} ${it.unidad}`,
+        } : {}),
+        costo: it.costo,
+      }, null)
+    })
   }))
   Object.entries(procesos).filter(([id, p]) => /^otros_\d+$/.test(id) && p.active).forEach(([id, p]) => {
     const cm = p.costoOverride == null ? applyChargeMode(p.chargeMode, p.valorBase, cantidadProduccion) : null
@@ -353,6 +536,7 @@ export function computeCalc(d, procesos) {
 
   return {
     cols, rows, unitW, unitH,
+    cavidades, tamanosPorPliego, tamanosNecesarios, sobranteTamanos, tamanosTotales, unidadesTotales,
     unidadesPorPliego, pliegosNecesarios, desperdicio, cantidadProduccion,
     costoPapel, costoPapelAuto,
     autoValues,

@@ -5,15 +5,15 @@ import {
   fmtCOP, fmtNum,
   PLIEGO_SIZES, DISENADORES, PROCESS_GROUPS, CONDICIONES_PAGO,
   CONDICIONES_PAGO_OP, TIPOS_FACTURACION, ESTACIONES_CONFIG,
-  SheetDiagram, Checkbox, MoneyInput, StatusPicker, NumField, SaveStatus,
+  SheetDiagram, Checkbox, MoneyInput, StatusPicker, NumField, SaveStatus, papelNombre,
 } from './core'
-import { CHARGE_MODES, applyChargeMode } from '../lib/opQuoteShared'
+import { CHARGE_MODES, applyChargeMode, PLANCHA_TAMANOS, COLORES_SUGERIDOS, impresionDesglose, nuevoIdColor, desgloseItems } from '../lib/opQuoteShared'
 import { exactClientMatch } from '../lib/clienteDedup'
 
 // =========================================================
 // Section 1 — Datos Generales
 // =========================================================
-export function SectionGenerales({ d, set, showEstado = true, numeroLabel = 'N° cotización', showFechaEntrega = false, showClientDetails = true, emailError = '' }) {
+export function SectionGenerales({ d, set, showEstado = true, numeroLabel = 'N° cotización', showFechaEntrega = false, showClientDetails = true, showTipoCliente = true, emailError = '' }) {
   const [suggestions, setSuggestions] = useState([])
   const [showSugg, setShowSugg] = useState(false)
   const searchRef = useRef(null)
@@ -45,7 +45,7 @@ export function SectionGenerales({ d, set, showEstado = true, numeroLabel = 'N°
   }
 
   return (
-    <div className="grid grid-6" style={{ gap: 14 }}>
+    <div className="grid grid-6 fields-bottom" style={{ gap: 14 }}>
       <div className="field">
         <label className="field-label">{numeroLabel} <Icon.Lock /></label>
         <input className="input readonly mono" value={d.numero} readOnly />
@@ -95,7 +95,7 @@ export function SectionGenerales({ d, set, showEstado = true, numeroLabel = 'N°
           </div>
         )}
       </div>
-      {showClientDetails && (
+      {showClientDetails && showTipoCliente && (
         <div className="field col-span-2">
           <label className="field-label">Tipo de cliente</label>
           <div className="seg">
@@ -161,10 +161,10 @@ export function SectionGenerales({ d, set, showEstado = true, numeroLabel = 'N°
         </div>
       </div>
       <div className="field col-span-1">
-        <label className="field-label">Sobrante</label>
+        <label className="field-label" title="Tamaños de más (cuadros del molde), no unidades">Sobrante</label>
         <div className="input-affix">
-          <NumField value={d.sobrante || 0} onChange={v => set({ sobrante: Math.round(v) })} step={1} min={0} />
-          <span className="suffix">uds</span>
+          <NumField value={d.sobrante || 0} onChange={v => set({ sobrante: Math.max(0, Math.round(v)) })} step={1} min={0} />
+          <span className="suffix">tamaños</span>
         </div>
       </div>
       {showEstado && (
@@ -219,11 +219,16 @@ export function SectionCortes({ d, set, showMoney = true }) {
 }
 
 export function SectionPapel({ d, set, calc, papelCatalog, showMoney = true }) {
+  const costoPapelValor = d.costoPapelOverride !== null ? d.costoPapelOverride : calc.costoPapel
+  const papelEnCatalogo = papelCatalog.some(p => String(p.id) === String(d.papelId))
+  const papelSeleccionado = d.papelId === 'manual' || papelEnCatalogo ? String(d.papelId) : ''
+  const faltaNombrePapel = d.papelId === 'manual' && !(d.papelManualNombre || '').trim()
   return (
     <div className="papel-layout">
+      <div className="papel-main">
       <div className="papel-block">
         <div className="papel-block-title">Dimensiones</div>
-        <div className="grid grid-2" style={{ gap: 14 }}>
+        <div className="grid grid-2 fields-bottom" style={{ gap: 14 }}>
           <div className="field">
             <label className="field-label">Ancho del molde abierto</label>
             <div className="input-affix">
@@ -236,6 +241,15 @@ export function SectionPapel({ d, set, calc, papelCatalog, showMoney = true }) {
             <div className="input-affix">
               <NumField value={d.moldeAlto} onChange={v => set({ moldeAlto: v })} step={0.1} />
               <span className="suffix">cm</span>
+            </div>
+          </div>
+          <div className="field col-span-2">
+            <label className="field-label" title="Número de unidades que se obtienen de cada tamaño del molde">
+              Cavidades por tamaño
+            </label>
+            <div className="input-affix">
+              <NumField value={d.cavidades || 1} onChange={v => set({ cavidades: Math.max(1, Math.round(v) || 1) })} step={1} min={1} />
+              <span className="suffix">uds / tamaño</span>
             </div>
           </div>
 
@@ -266,75 +280,77 @@ export function SectionPapel({ d, set, calc, papelCatalog, showMoney = true }) {
 
       <div className="papel-block">
         <div className="papel-block-title">{showMoney ? 'Catálogo de papel · costo' : 'Catálogo de papel'}</div>
-        <div className="grid grid-3" style={{ gap: 14 }}>
+        <div className="grid grid-3 fields-bottom" style={{ gap: 14 }}>
           <div className={showMoney ? 'field col-span-2' : 'field col-span-3'}>
-            <label className="field-label">Referencia del papel <span className="hint">— catálogo administrable</span></label>
-            <select className="select" value={d.papelId} onChange={e => {
+            <label className="field-label">Referencia del papel</label>
+            <select className="select" value={papelSeleccionado} onChange={e => {
               const v = e.target.value
               if (v === 'manual') { set({ papelId: 'manual' }); return }
               const p = papelCatalog.find(x => String(x.id) === v)
               set({ papelId: v, precioPliego: p ? Number(p.precio) : d.precioPliego, papelManualNombre: '' })
             }}>
+              {!papelSeleccionado && <option value="" disabled>Selecciona un papel…</option>}
               {papelCatalog.map(p => (
                 <option key={p.id} value={String(p.id)}>
-                  {p.nombre} {p.gramaje}g · {p.material}{showMoney ? ` · ${fmtCOP(p.precio)} / pliego` : ''}
+                  {papelNombre(p)}{showMoney ? ` · ${fmtCOP(p.precio)} / pliego` : ''}
                 </option>
               ))}
-              <option value="manual">
-                {showMoney ? '+ Registrar papel temporal (precio manual)' : '+ Papel no listado (escribir el tipo)'}
-              </option>
+              <option value="manual">+ Otro papel</option>
             </select>
           </div>
-          {d.papelId === 'manual' && (
-          <div className="field col-span-3">
-            <label className="field-label">Tipo de papel <span className="hint">— no está en el catálogo, descríbelo aquí</span></label>
-            <input
-              className="input"
-              type="text"
-              placeholder="Ej. Propalcote 250g brillante"
-              value={d.papelManualNombre || ''}
-              onChange={e => set({ papelManualNombre: e.target.value })}
-            />
-          </div>
-          )}
           {showMoney && (
           <div className="field">
             <label className="field-label">Precio / pliego <span className="editable-flag"><Icon.Pencil /></span></label>
             <MoneyInput
               className="admin-editable"
               value={d.precioPliego}
-              onChange={(v) => set({ precioPliego: v, papelId: 'manual' })}
+              onChange={(v) => set({ precioPliego: v })}
+            />
+          </div>
+          )}
+          {d.papelId === 'manual' && (
+          <div className="field col-span-3">
+            <label className="field-label">Tipo de papel <span className="req">*</span></label>
+            <input
+              id="papel-manual-nombre"
+              className={'input' + (faltaNombrePapel ? ' invalid' : '')}
+              style={faltaNombrePapel ? { borderColor: 'var(--danger, #c0392b)' } : undefined}
+              type="text"
+              placeholder="Escribe el papel. Ej. Propalcote 250 g brillante"
+              value={d.papelManualNombre || ''}
+              onChange={e => set({ papelManualNombre: e.target.value })}
             />
           </div>
           )}
 
           {showMoney && (
           <div className="field col-span-3">
-            <label className="field-label">
+            <label className="field-label" title="Pliegos necesarios × precio por pliego. Puede sobrescribirse.">
               <Icon.Calc /> Costo total de papel
-              <span className="hint">— pliegos × precio/pliego — sobreescribible</span>
-            </label>
-            <div style={{ position: 'relative' }}>
-              <MoneyInput
-                className="calc admin-editable"
-                style={{ fontSize: 16, fontWeight: 600, padding: '10px 12px', paddingRight: 60 }}
-                value={d.costoPapelOverride !== null ? d.costoPapelOverride : calc.costoPapel}
-                onChange={(v) => set({ costoPapelOverride: v })}
-              />
               {d.costoPapelOverride !== null && (
-                <span
-                  style={{ position: 'absolute', right: 56, top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: 'var(--accent)', fontSize: 11, fontWeight: 600 }}
+                <button
+                  type="button"
+                  className="link-btn"
+                  style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                    color: 'var(--accent)', fontSize: 11, fontWeight: 600, textTransform: 'none', letterSpacing: 0 }}
                   onClick={() => set({ costoPapelOverride: null })}
                   title="Restaurar al cálculo automático"
-                >↺ auto</span>
+                >↺ Restaurar cálculo</button>
               )}
-            </div>
+            </label>
+            <MoneyInput
+              className="calc admin-editable"
+              style={{ fontSize: 16, fontWeight: 600, paddingTop: 10, paddingBottom: 10, paddingLeft: 12, paddingRight: 44 }}
+              value={costoPapelValor}
+              onChange={(v) => set({ costoPapelOverride: v })}
+            />
           </div>
           )}
         </div>
       </div>
 
       <SectionCortes d={d} set={set} showMoney={showMoney} />
+      </div>
 
       <div className="papel-diagram">
         <div className="sheet-diagram-card">
@@ -343,13 +359,17 @@ export function SectionPapel({ d, set, calc, papelCatalog, showMoney = true }) {
             pliegoW={d.pliegoW} pliegoH={d.pliegoH}
             unitW={calc.unitW} unitH={calc.unitH}
             cols={calc.cols} rows={calc.rows}
-            total={calc.unidadesPorPliego}
-            needed={calc.pliegosNecesarios}
+            total={calc.tamanosPorPliego}
+            cavidades={calc.cavidades}
           />
           <div className="sheet-stats">
             <div className="sheet-stat">
+              <div className="lbl">Tamaños / pliego</div>
+              <div className="val">{calc.tamanosPorPliego}</div>
+            </div>
+            <div className="sheet-stat">
               <div className="lbl">Unidades / pliego</div>
-              <div className="val">{calc.unidadesPorPliego}</div>
+              <div className="val">{fmtNum(calc.unidadesPorPliego)}</div>
             </div>
             <div className="sheet-stat">
               <div className="lbl">Pliegos necesarios</div>
@@ -360,8 +380,35 @@ export function SectionPapel({ d, set, calc, papelCatalog, showMoney = true }) {
               <div className="val">{fmtNum(calc.desperdicio, 1)}<span className="sm">%</span></div>
             </div>
           </div>
+          <TamanosDesglose calc={calc} cantidad={d.cantidad} />
         </div>
       </div>
+    </div>
+  )
+}
+
+// Desglose pliego → tamaños → unidades: cuántos tamaños se necesitan para la
+// cantidad pedida (cantidad ÷ cavidades), más los tamaños de sobrante, y en
+// cuántos pliegos caben.
+function TamanosDesglose({ calc, cantidad }) {
+  if (!calc.tamanosPorPliego) return null
+  const row = (lbl, val, strong) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '3px 0',
+      fontWeight: strong ? 700 : 400, borderTop: strong ? '1px solid var(--calc-line)' : 'none' }}>
+      <span style={{ color: strong ? 'var(--calc-ink)' : 'var(--ink-3)' }}>{lbl}</span>
+      <span className="mono">{val}</span>
+    </div>
+  )
+  const sobranteUds = calc.sobranteTamanos * calc.cavidades
+  return (
+    <div style={{ marginTop: 12, fontSize: 12, padding: '8px 10px', background: 'white',
+      border: '1px solid var(--calc-line)', borderRadius: 4 }}>
+      {row(`Unidades solicitadas ÷ ${calc.cavidades} ${calc.cavidades === 1 ? 'cavidad' : 'cavidades'}`,
+        `${fmtNum(cantidad || 0)} ÷ ${calc.cavidades} = ${fmtNum(calc.tamanosNecesarios)} tamaños`)}
+      {row('Sobrante', `+ ${fmtNum(calc.sobranteTamanos)} tamaños${sobranteUds ? ` (${fmtNum(sobranteUds)} uds)` : ''}`)}
+      {row('Tamaños totales', `${fmtNum(calc.tamanosTotales)} tamaños`, true)}
+      {row(`Pliegos (÷ ${calc.tamanosPorPliego} tamaños / pliego)`, `${fmtNum(calc.pliegosNecesarios)} pliegos`)}
+      {row('Unidades que salen en total', `${fmtNum(calc.unidadesTotales)} uds`)}
     </div>
   )
 }
@@ -391,46 +438,151 @@ function ChargeBreakdown({ cm }) {
   )
 }
 
-function ImpresionSide({ titulo, activo, onToggle, tipo, onTipo, colores, onColores, costo, onCosto, chargeMode, onChargeMode, valorBase, onValorBase, cm, showMoney = true }) {
+function ImpresionSide({ titulo, lado, p, onUpdate, info, showMoney = true }) {
+  const k = (campo) => `${lado}${campo}`
+  const activo = !!p[k('Active')]
+  const cmyk = !!p[k('Cmyk')]
+  const lista = p[k('ColoresLista')] || []
+  const precios = p[k('ColoresPrecios')] || {}
+  const costoCmykKey = lado === 'tiro' ? 'costoTiro' : 'costoRetiro'
+  const cm = info.cm
+  const listId = `colores-sugeridos-${lado}`
+
+  const agregarColor = () => onUpdate({ [k('ColoresLista')]: [...lista, { id: nuevoIdColor(), nombre: '' }] })
+  const editarColor = (id, nombre) =>
+    onUpdate({ [k('ColoresLista')]: lista.map(c => (c.id === id ? { ...c, nombre } : c)) })
+  const quitarColor = (id) => {
+    const resto = { ...precios }
+    delete resto[id]
+    onUpdate({ [k('ColoresLista')]: lista.filter(c => c.id !== id), [k('ColoresPrecios')]: resto })
+  }
+
   return (
     <div className={'impresion-side' + (activo ? ' active' : ' inactive')}>
-      <div className="impresion-side-header" onClick={onToggle}>
-        <Checkbox checked={activo} onChange={onToggle} />
+      <div className="impresion-side-header" onClick={() => onUpdate({ [k('Active')]: !activo })}>
+        <Checkbox checked={activo} onChange={() => onUpdate({ [k('Active')]: !activo })} />
         <span className="side-title">{titulo}</span>
-        {activo && showMoney && <span className="side-cost mono">{fmtCOP(cm ? cm.costo : costo)}</span>}
+        {activo && (
+          <span className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>
+            {info.numColores} {info.numColores === 1 ? 'color' : 'colores'}
+          </span>
+        )}
+        {activo && showMoney && <span className="side-cost mono">{fmtCOP(info.costo)}</span>}
       </div>
       {activo && (
         <div className="impresion-side-body">
-          <div className="field">
-            <label className="field-label">Tipo de impresión</label>
-            <select className="select" value={tipo} onChange={e => onTipo(e.target.value)}>
-              <option>1 color</option>
-              <option>Full Color</option>
-              <option>Colores especiales</option>
-            </select>
-          </div>
-          <div className="field">
-            <label className="field-label">¿Cuáles colores?</label>
-            <input
-              className="input"
-              placeholder={tipo === '1 color' ? 'Ej. Negro, Pantone 187C…' : tipo === 'Full Color' ? 'Ej. CMYK' : 'Ej. Pantone 187C + dorado metalizado'}
-              value={colores || ''}
-              onChange={e => onColores(e.target.value)}
-            />
-          </div>
-          {showMoney && (
-            <>
-              <div className="field">
-                <label className="field-label">Modo de cobro</label>
-                <ChargeModeSelect value={chargeMode} onChange={onChargeMode} />
+          <div className={'imp-cmyk' + (cmyk ? ' on' : '')}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
+              <Checkbox checked={cmyk} onChange={() => onUpdate({ [k('Cmyk')]: !cmyk })} />
+              Full color (CMYK)
+            </label>
+            {cmyk && showMoney && (
+              <div className="grid grid-2 fields-bottom" style={{ gap: 8, marginTop: 8 }}>
+                <div className="field">
+                  <label className="field-label">Modo de cobro</label>
+                  <ChargeModeSelect value={p[k('ChargeMode')]} onChange={(v) => onUpdate({ [k('ChargeMode')]: v })} />
+                </div>
+                <div className="field">
+                  <label className="field-label">{cm ? 'Tarifa CMYK' : 'Valor CMYK'} <span className="editable-flag"><Icon.Pencil /></span></label>
+                  <MoneyInput
+                    value={cm ? (p[k('ValorBase')] || 0) : (p[costoCmykKey] || 0)}
+                    onChange={(v) => onUpdate(cm ? { [k('ValorBase')]: v } : { [costoCmykKey]: v })}
+                    className="admin-editable"
+                  />
+                </div>
+                {cm && <div className="col-span-2"><ChargeBreakdown cm={cm} /></div>}
               </div>
-              <div className="field">
-                <label className="field-label">{cm ? 'Tarifa' : `Costo ${titulo.toLowerCase()}`} <span className="editable-flag"><Icon.Pencil /></span></label>
-                <MoneyInput value={cm ? valorBase : costo} onChange={cm ? onValorBase : onCosto} className="admin-editable" />
-                <ChargeBreakdown cm={cm} />
+            )}
+          </div>
+
+          <div className="field">
+            <label className="field-label">{cmyk ? 'Colores adicionales' : 'Colores'}</label>
+            <datalist id={listId}>
+              {COLORES_SUGERIDOS.map(c => <option key={c} value={c} />)}
+            </datalist>
+            {lista.length === 0 && (
+              <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>
+                {cmyk ? 'Sin colores adicionales.' : 'Agrega cada color con su precio.'}
               </div>
-            </>
-          )}
+            )}
+            {lista.map((c, i) => (
+              <div key={c.id} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  className="input"
+                  list={listId}
+                  style={{ flex: 1, minWidth: 0 }}
+                  placeholder={i === 0 ? 'Ej. Negro' : 'Ej. Pantone 187 C'}
+                  value={c.nombre}
+                  onChange={ev => editarColor(c.id, ev.target.value)}
+                />
+                {showMoney && (
+                  <div style={{ width: 120, flexShrink: 0 }}>
+                    <MoneyInput
+                      className="admin-editable"
+                      value={precios[c.id] || 0}
+                      onChange={(v) => onUpdate({ [k('ColoresPrecios')]: { ...precios, [c.id]: v } })}
+                    />
+                  </div>
+                )}
+                <button type="button" className="btn sm" title="Quitar color"
+                  style={{ flexShrink: 0 }} onClick={() => quitarColor(c.id)}>Quitar</button>
+              </div>
+            ))}
+            <button type="button" className="btn sm" style={{ alignSelf: 'flex-start', marginTop: 2 }}
+              onClick={agregarColor}>+ Agregar color</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PlanchasBlock({ p, onUpdate, imp, showMoney = true }) {
+  const activo = !!p.planchasActive
+  const auto = p.planchasCantidad == null
+  return (
+    <div className={'impresion-side' + (activo ? ' active' : ' inactive')} style={{ gridColumn: '1 / -1' }}>
+      <div className="impresion-side-header" onClick={() => onUpdate({ planchasActive: !activo })}>
+        <Checkbox checked={activo} onChange={() => onUpdate({ planchasActive: !activo })} />
+        <span className="side-title">Planchas</span>
+        <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>una plancha por color</span>
+        {activo && showMoney && <span className="side-cost mono">{fmtCOP(imp.planchasCosto)}</span>}
+      </div>
+      {activo && (
+        <div className="impresion-side-body">
+          <div className={'grid fields-bottom ' + (showMoney ? 'grid-3' : 'grid-2')} style={{ gap: 12 }}>
+            <div className="field">
+              <label className="field-label">Tamaño de plancha</label>
+              <select className="select" value={p.planchasTamano || 'medio'} onChange={e => onUpdate({ planchasTamano: e.target.value })}>
+                {PLANCHA_TAMANOS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label className="field-label">
+                Cantidad
+                {auto
+                  ? <span className="hint">· {imp.coloresTotales} {imp.coloresTotales === 1 ? 'color' : 'colores'}</span>
+                  : (
+                    <button type="button"
+                      style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                        color: 'var(--accent)', fontSize: 11, fontWeight: 600, textTransform: 'none', letterSpacing: 0 }}
+                      onClick={() => onUpdate({ planchasCantidad: null })}
+                      title={`Volver a una plancha por color (${imp.coloresTotales})`}
+                    >↺ {imp.coloresTotales}</button>
+                  )}
+              </label>
+              <div className="input-affix">
+                <NumField value={imp.planchasCantidad} onChange={v => onUpdate({ planchasCantidad: Math.max(0, Math.round(v)) })} step={1} min={0} />
+                <span className="suffix">und</span>
+              </div>
+            </div>
+            {showMoney && (
+              <div className="field">
+                <label className="field-label">Precio por plancha <span className="editable-flag"><Icon.Pencil /></span></label>
+                <MoneyInput className="admin-editable" value={p.planchasPrecio || 0} onChange={(v) => onUpdate({ planchasPrecio: v })} />
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -439,11 +591,9 @@ function ImpresionSide({ titulo, activo, onToggle, tipo, onTipo, colores, onColo
 
 function ImpresionRow({ pdef, p, onToggle, onUpdate, cantidadProduccion, showMoney = true }) {
   const active = !!p.active
-  const tiroCm = applyChargeMode(p.tiroChargeMode, p.tiroValorBase, cantidadProduccion)
-  const retiroCm = applyChargeMode(p.retiroChargeMode, p.retiroValorBase, cantidadProduccion)
-  const costoTiro = tiroCm ? tiroCm.costo : (p.costoTiro || 0)
-  const costoRetiro = retiroCm ? retiroCm.costo : (p.costoRetiro || 0)
-  const costoTotal = (active && p.tiroActive ? costoTiro : 0) + (active && p.retiroActive ? costoRetiro : 0)
+  const imp = impresionDesglose(p, cantidadProduccion)
+  const costoTotal = active ? imp.total : 0
+  const [tiro, retiro] = imp.lados
   return (
     <div className={'proc-row impresion-row' + (active ? ' active' : '')}>
       <div className="impresion-top">
@@ -468,28 +618,9 @@ function ImpresionRow({ pdef, p, onToggle, onUpdate, cantidadProduccion, showMon
       </div>
       {active && (
         <div className="impresion-bottom">
-          <ImpresionSide
-            showMoney={showMoney}
-            titulo="Tiro"
-            activo={!!p.tiroActive} onToggle={() => onUpdate({ tiroActive: !p.tiroActive })}
-            tipo={p.tiroTipo} onTipo={(v) => onUpdate({ tiroTipo: v })}
-            colores={p.tiroColores} onColores={(v) => onUpdate({ tiroColores: v })}
-            costo={p.costoTiro || 0} onCosto={(v) => onUpdate({ costoTiro: v })}
-            chargeMode={p.tiroChargeMode} onChargeMode={(v) => onUpdate({ tiroChargeMode: v })}
-            valorBase={p.tiroValorBase || 0} onValorBase={(v) => onUpdate({ tiroValorBase: v })}
-            cm={tiroCm}
-          />
-          <ImpresionSide
-            showMoney={showMoney}
-            titulo="Retiro"
-            activo={!!p.retiroActive} onToggle={() => onUpdate({ retiroActive: !p.retiroActive })}
-            tipo={p.retiroTipo} onTipo={(v) => onUpdate({ retiroTipo: v })}
-            colores={p.retiroColores} onColores={(v) => onUpdate({ retiroColores: v })}
-            costo={p.costoRetiro || 0} onCosto={(v) => onUpdate({ costoRetiro: v })}
-            chargeMode={p.retiroChargeMode} onChargeMode={(v) => onUpdate({ retiroChargeMode: v })}
-            valorBase={p.retiroValorBase || 0} onValorBase={(v) => onUpdate({ retiroValorBase: v })}
-            cm={retiroCm}
-          />
+          <ImpresionSide showMoney={showMoney} titulo="Tiro" lado="tiro" p={p} onUpdate={onUpdate} info={tiro} />
+          <ImpresionSide showMoney={showMoney} titulo="Retiro" lado="retiro" p={p} onUpdate={onUpdate} info={retiro} />
+          <PlanchasBlock p={p} onUpdate={onUpdate} imp={imp} showMoney={showMoney} />
         </div>
       )}
     </div>
@@ -632,11 +763,27 @@ function ProcRowDefault({ pdef, p, onToggle, onUpdate, autoVal, cantidadProducci
         {pdef.desc && <span className="desc">— {pdef.desc}</span>}
       </div>
       <div className="proc-fields">
-        {pdef.id === 'diseno' && (
-          <select className="select" value={p.disenador} onChange={e => onUpdate({ disenador: e.target.value })} style={{ flex: '0 0 160px' }}>
-            {DISENADORES.map(n => <option key={n}>{n}</option>)}
-          </select>
-        )}
+        {pdef.id === 'diseno' && (() => {
+          const esLista = DISENADORES.includes(p.disenador)
+          // Diseñadores de la lista anterior (Camilo, Laura…) quedan como "Otro" con su nombre
+          const otroNombre = p.disenadorOtro ?? (esLista || p.disenador === 'Otro' ? '' : p.disenador || '')
+          return (
+            <>
+              <select className="select" value={esLista ? p.disenador : 'Otro'}
+                onChange={e => onUpdate(e.target.value === 'Otro'
+                  ? { disenador: 'Otro', disenadorOtro: otroNombre }
+                  : { disenador: e.target.value })}
+                style={{ flex: '0 0 120px' }}>
+                {DISENADORES.map(n => <option key={n}>{n}</option>)}
+                <option value="Otro">Otro</option>
+              </select>
+              {!esLista && (
+                <input className="input" placeholder="Nombre del diseñador" style={{ flex: '0 1 180px' }}
+                  value={otroNombre} onChange={e => onUpdate({ disenador: 'Otro', disenadorOtro: e.target.value })} />
+              )}
+            </>
+          )
+        })()}
         {pdef.id === 'cajas' && (
           <>
             <div className="input-affix" style={{ width: 90 }}>
@@ -703,6 +850,46 @@ function ProcRowDefault({ pdef, p, onToggle, onUpdate, autoVal, cantidadProducci
         </div>
       </div>
       )}
+      {active && pdef.desglose && (
+        <ProcDesglose pdef={pdef} p={p} onUpdate={onUpdate} showMoney={showMoney} />
+      )}
+    </div>
+  )
+}
+
+// Cobros adicionales de un proceso (mantillas, positivo, clisets, colaminado):
+// se despliegan debajo de la fila al activarlo y se suman como líneas aparte.
+function ProcDesglose({ pdef, p, onUpdate, showMoney = true }) {
+  const items = desgloseItems(pdef, p)
+  return (
+    <div className="proc-desglose">
+      {items.map(it => (
+        <div key={it.key} className="proc-desglose-row">
+          {it.porCantidad ? (
+            <span className="proc-desglose-label">{it.label}</span>
+          ) : (
+            <label className="proc-desglose-label" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <Checkbox checked={it.activo} onChange={() => onUpdate({ [`${it.key}Active`]: !it.activo })} />
+              {it.label}
+            </label>
+          )}
+          {it.porCantidad && (
+            <div className="input-affix" style={{ width: 130 }}>
+              <NumField value={it.cantidad} onChange={v => onUpdate({ [`${it.key}Cantidad`]: Math.max(0, Math.round(v)) })} step={1} min={0} />
+              <span className="suffix" style={{ fontSize: 10 }}>{it.unidad}</span>
+            </div>
+          )}
+          {showMoney && (it.porCantidad || it.activo) && (
+            <>
+              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{it.porCantidad ? 'Valor unitario' : 'Valor'}</span>
+              <div style={{ width: 130 }}>
+                <MoneyInput className="admin-editable" value={it.precio} onChange={(v) => onUpdate({ [`${it.key}Precio`]: v })} />
+              </div>
+              <span className="mono proc-desglose-total">{fmtCOP(it.costo)}</span>
+            </>
+          )}
+        </div>
+      ))}
     </div>
   )
 }

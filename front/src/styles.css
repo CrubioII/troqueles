@@ -86,6 +86,34 @@ html, body {
 }
 .userchip .role { color: var(--ink-3); font-size: 11px; }
 
+/* Sidebar collapse handle: a small round tab on the sidebar's right border,
+   centered on the line under the brand block. Faint until the sidebar is hovered, so it never
+   competes with the menu but is always where the eye looks for it. */
+.sidebar-handle {
+  position: absolute;
+  top: 53px; right: -12px; /* centered on the brand divider */
+  width: 24px; height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
+  box-shadow: var(--shadow-md);
+  display: flex; align-items: center; justify-content: center;
+  padding: 0; cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s, background 0.15s, transform 0.15s;
+}
+.app-sidebar:hover .sidebar-handle,
+.sidebar-handle:focus-visible { opacity: 1; }
+.sidebar-handle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: scale(1.08);
+}
+.sidebar-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-sidebar.collapsed .sidebar-handle { opacity: 1; }
+
 /* ===== Stepper ===== */
 .stepper {
   display: flex; align-items: stretch;
@@ -194,6 +222,9 @@ html, body {
   display: flex; align-items: center; gap: 6px;
 }
 .field-label .req { color: var(--accent); }
+/* Grids where labels of different lengths wrap to different heights: the
+   inputs line up along the bottom of each row instead of hanging from the label. */
+.fields-bottom > .field { justify-content: flex-end; }
 .field-label .hint {
   font-weight: 400; color: var(--ink-3);
   text-transform: none; letter-spacing: 0;
@@ -400,6 +431,19 @@ input.input[type="number"]::-webkit-inner-spin-button {
 .proc-fields .input, .proc-fields .select { padding: 5px 8px; font-size: 12px; }
 .proc-cost { text-align: right; }
 
+/* Cobros adicionales dentro de un proceso (mantillas, clisets, colaminado…) */
+.proc-desglose {
+  grid-column: 2 / -1;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.proc-desglose-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.proc-desglose-label { font-size: 12px; font-weight: 600; min-width: 90px; }
+.proc-desglose-total { margin-left: auto; font-size: 12px; font-weight: 600; }
+
 /* ===== Impresión row (custom layout) ===== */
 .proc-row.impresion-row {
   display: block;
@@ -429,6 +473,12 @@ input.input[type="number"]::-webkit-inner-spin-button {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent-soft);
 }
+.imp-cmyk {
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.imp-cmyk.on { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
 .impresion-side.inactive {
   opacity: 0.6;
 }
@@ -523,7 +573,7 @@ input.input[type="number"]::-webkit-inner-spin-button {
   display: flex; align-items: center; gap: 6px;
 }
 .sheet-stats {
-  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  display: grid; grid-template-columns: 1fr 1fr;
   gap: 1px;
   background: var(--calc-line);
   border: 1px solid var(--calc-line);
@@ -665,7 +715,6 @@ input.input[type="number"]::-webkit-inner-spin-button {
 .papel-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 440px;
-  grid-template-rows: auto auto;
   gap: 16px 24px;
 }
 .papel-block { min-width: 0; }
@@ -679,12 +728,20 @@ input.input[type="number"]::-webkit-inner-spin-button {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line);
 }
+.papel-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .papel-diagram {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   align-self: start;
 }
-@media (max-width: 1180px) {
+/* The paper block puts a 440px diagram beside the inputs; it stacks once the
+   main column can't fit both. Thresholds depend on the sidebar (210px open,
+   56px collapsed) — see "Workspace vs sidebar" below. */
+@media screen and (max-width: 1500px) {
+  .app-shell:not(.sidebar-collapsed) .papel-layout { grid-template-columns: 1fr; }
+  .app-shell:not(.sidebar-collapsed) .papel-diagram { grid-column: 1; grid-row: auto; }
+}
+@media screen and (max-width: 1350px) {
   .papel-layout { grid-template-columns: 1fr; }
   .papel-diagram { grid-column: 1; grid-row: auto; }
 }
@@ -1002,6 +1059,33 @@ input.input[type="number"]::-webkit-inner-spin-button {
    the page box (~680px), so a plain max-width query would collide with
    @media print at the bottom of this file. */
 
+/* Workspace vs sidebar: the quote/OP workspace (form + sticky Liquidación)
+   reacts to the width left over by the desktop sidebar, so each threshold has
+   an "open sidebar" (210px) and a "collapsed sidebar" (56px) variant. */
+@media screen and (max-width: 1320px) {
+  .workspace { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px 16px 72px; }
+}
+@media screen and (max-width: 1170px) {
+  .app-shell:not(.sidebar-collapsed) .workspace { grid-template-columns: 1fr; }
+  .app-shell:not(.sidebar-collapsed) .column-side { position: static; }
+  .app-shell:not(.sidebar-collapsed) .liq { position: static; max-height: none; }
+}
+@media screen and (max-width: 1010px) {
+  .workspace { grid-template-columns: 1fr; }
+  .column-side { position: static; }
+  .liq { position: static; max-height: none; }
+}
+
+/* Just above each stacking point the form column is at its narrowest
+   (~580–650px beside Liquidación): the 6-column "Datos generales" grid drops to
+   4 so dates, NIT and the client-type toggle keep a readable width. */
+@media screen and (min-width: 1171px) and (max-width: 1250px) {
+  .app-shell:not(.sidebar-collapsed) .column-main .grid-6 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media screen and (min-width: 1011px) and (max-width: 1100px) {
+  .app-shell.sidebar-collapsed .column-main .grid-6 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 /* Tablet: stack workspace columns */
 @media screen and (max-width: 900px) {
   .workspace {
@@ -1082,7 +1166,8 @@ input.input[type="number"]::-webkit-inner-spin-button {
   .proc-row { grid-template-columns: 22px minmax(0, 1fr); row-gap: 8px; }
   .proc-row > .proc-name,
   .proc-row > .proc-fields,
-  .proc-row > .proc-cost { grid-column: 2; }
+  .proc-row > .proc-cost,
+  .proc-row > .proc-desglose { grid-column: 2; }
   .proc-fields { flex-wrap: wrap; }
   .proc-cost { text-align: left; }
   /* .proc-row.impresion-row is display:block and lays itself out — left alone */
@@ -1395,3 +1480,47 @@ input.input[type="number"]::-webkit-inner-spin-button {
   .badge { border: 1px solid #aaa !important; color: #333 !important; background: none !important; }
   .badge .dot { display: none !important; }
 }
+
+/* Documento cliente — servicios incluidos (viñetas editables) */
+.dc-specs { display: flex; flex-direction: column; gap: 6px; }
+.dc-spec-row { display: flex; align-items: center; gap: 8px; }
+.dc-spec-row .input { flex: 1; }
+.dc-spec-bullet { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: 0 0 6px; }
+
+/* Motivo de un guardado fallido, junto a los botones de la liquidación */
+.liq-error {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e8b4ab;
+  background: #fdf0ed;
+  color: #9b2c1c;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* Listado de cotizaciones: estado editable con menú */
+.badge.estado-editable { cursor: pointer; font-family: inherit; line-height: inherit; }
+.badge.estado-editable:hover { box-shadow: 0 0 0 2px var(--surface-2); filter: brightness(.97); }
+.badge.estado-editable:disabled { cursor: progress; opacity: .7; }
+.estado-caret { font-size: 9px; margin-left: 2px; opacity: .7; }
+.estado-menu {
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 200;
+  min-width: 150px;
+  padding: 4px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+  display: flex;
+  flex-direction: column;
+}
+.estado-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px; border: 0; background: none; border-radius: 6px; cursor: pointer;
+  color: var(--accent);
+}
+.estado-menu-item:hover { background: var(--surface-2); }
+.estado-menu-item .badge { pointer-events: none; }
