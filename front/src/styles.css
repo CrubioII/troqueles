@@ -1525,3 +1525,7 @@ input.input[type="number"]::-webkit-inner-spin-button {
 }
 .estado-menu-item:hover { background: var(--surface-2); }
 .estado-menu-item .badge { pointer-events: none; }
+
+/* Cotizaciones › Seguimiento de producción: list rows */
+.seg-fila:hover { background: var(--surface-2); }
+.seg-fila:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

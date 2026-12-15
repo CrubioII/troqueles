@@ -30,6 +30,17 @@ ESTACIONES = [
     {"id": "guillotina_final", "orden": 5, "label": "Guillotina", "procesos": ["corteFinal"]},
 ]
 
+# Barnizadora does one UV pass per order: total, partial OR reserve, never
+# two of them. Enforced on quote/PO save and on free records.
+UV_PROCESOS = ["uvTotal", "uvParcial", "uvReserva"]
+UV_UNICO_ERROR = "Solo puede haber un tipo de UV por orden (total, parcial o reserva)."
+
+
+def uv_activos(procesos):
+    """Active UV proceso_ids among `procesos` (dicts with proceso_id/active)."""
+    return [p["proceso_id"] for p in procesos if p.get("active") and p.get("proceso_id") in UV_PROCESOS]
+
+
 # Gancho para exigir procesos de fuera de la cadena antes de una estación.
 # Poner {"troqueladora": ["troquel"]} obliga a fabricar el molde antes de
 # troquelar; no requiere migración.

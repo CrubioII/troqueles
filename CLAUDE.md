@@ -31,6 +31,15 @@ approved quotes read-only, cannot be edited
 
 Comercial role (`PerfilOperador.es_comercial`, roles.puede_cotizar, token claim `cotizaciones`, front lib/accesoProduccion.js puedeCotizar): full Cotizaciones module (create, edit, send, change state, crear_op) with prices, without being Admin. Not a production role — combine with es_general/es_jefe_produccion for Producción. Facturación, Clientes, Admin Remisiones and Inicio stay closed
 
+Seguimiento de producción (Cotizaciones › tab "Seguimiento de producción", /cotizaciones?tab=produccion — only there, not on the quote edit screen)
+  — For the comercial: how each quote turned into a PO is going — per active process done / en turno / en espera, the quantity each station recorded vs. cantidad (+ sobrante), latest output, delivery date countdown, remisión once issued
+  — GET /api/cotizaciones/seguimiento/?estado=en_curso|terminadas|todas&search=&cotizacion= (roles.puede_cotizar). Payload built in back/cotizaciones/seguimiento.py: no money, no station technical data (colors, laminate type, knife format) — troquel is just done / not done
+  — Front: components/SeguimientoProduccion.jsx — compact list (OP, COT, cliente, fecha OP, referencia, estado); a click opens the detail (one card per process). "Ver OP →" on a converted quote only shows with puedeRemisionesGenerales
+
+One UV type per order: uvTotal, uvParcial OR uvReserva, never two (chain.UV_PROCESOS / uv_activos)
+  — Form: SectionProcesos turns the other UVs off; free record extras picker does the same (RegistroProceso.jsx)
+  — Backend: serializers._validar_uv_unico on Cotizacion/OP save (400 on procesos) and RegistroProcesoViewSet.libre. Old records that already had several keep saving as long as they don't add more
+
 Production Orders without money (Operador role)
   — Operador creates POs (direct PO or die task), but never sees or writes money: costs, rates, charge modes, paper prices, margin, totals, abono/saldo and payment terms are stripped on read AND ignored on write
   — Single source of truth: OP_CAMPOS_DINERO / OP_CAMPOS_COMERCIALES / PROCESO_EXTRAS_DINERO in serializers.py; UI side is the `showMoney` prop threaded through components/sections.jsx (shared by CotizacionEdit and OrdenEdit — see front/src/lib/opQuoteShared.js)

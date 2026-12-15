@@ -124,6 +124,7 @@ from .serializers import (
     _cantidad_esperada,
 )
 from . import chain
+from . import seguimiento
 from . import roles
 from .troquel_prioridades import reordenar_cola_troquel_por_clientes
 
@@ -1556,6 +1557,47 @@ class CotizacionViewSet(viewsets.ModelViewSet):
         persona guarda una cotización antes."""
         _require_cotizar(request)
         return Response({"numero": f"COT-{_siguiente_pk(Cotizacion):04d}"})
+
+    @action(detail=False, methods=["get"], url_path="seguimiento")
+    def seguimiento(self, request):
+        """GET /api/cotizaciones/seguimiento/ — how quotes turned into POs are
+        going in production (Cotizaciones › Producción).
+
+        Query: estado=en_curso (default) | terminadas | todas, search=,
+        cotizacion={id}, orden={id}. Paginated. Per PO: each active process
+        done or not, the quantity each station recorded and the remisión once
+        issued — no technical station data, no money (see seguimiento.py).
+        """
+        _require_cotizar(request)
+        qs = seguimiento.queryset()
+        params = request.query_params
+        cot_id = params.get("cotizacion")
+        orden_id = params.get("orden")
+        if cot_id:
+            qs = qs.filter(cotizacion_id=cot_id)
+        if orden_id:
+            qs = qs.filter(id=orden_id)
+        search = (params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(numero__icontains=search) | Q(cotizacion__numero__icontains=search)
+                | Q(cliente__nombre__icontains=search) | Q(referencia__icontains=search)
+            )
+        estado = params.get("estado") or "en_curso"
+        if cot_id or orden_id:
+            estado = "todas"
+        if estado == "en_curso":
+            qs = qs.filter(tiene_pendientes=True).order_by(
+                F("fecha_entrega").asc(nulls_last=True), "creado")
+        elif estado == "terminadas":
+            qs = qs.filter(tiene_pendientes=False).order_by("-modificado")
+        else:
+            qs = qs.order_by("-tiene_pendientes", F("fecha_entrega").asc(nulls_last=True), "-creado")
+        page = self.paginate_queryset(qs)
+        filas = [seguimiento.orden_payload(op) for op in (page if page is not None else qs)]
+        if page is not None:
+            return self.get_paginated_response(filas)
+        return Response(filas)
 
     @action(detail=True, methods=["post"], url_path="duplicar")
     def duplicar(self, request, pk=None):
@@ -3811,6 +3853,8 @@ class RegistroProcesoViewSet(viewsets.ModelViewSet):
         if not isinstance(adicionales, list):
             return Response({"error": "procesos_adicionales debe ser una lista."}, status=400)
         adicionales = list(dict.fromkeys(adicionales))
+        if len([pid for pid in adicionales if pid in chain.UV_PROCESOS]) > 1:
+            return Response({"error": chain.UV_UNICO_ERROR}, status=400)
         for pid in adicionales:
             siguiente = chain.PROCESO_A_ESTACION.get(pid)
             if siguiente is None or siguiente["orden"] <= est["orden"]:

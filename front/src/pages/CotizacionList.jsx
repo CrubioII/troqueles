@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icons'
 import { fmtNum, STATUS_DEFS } from '../components/core'
 import { getCotizaciones, deleteCotizacion, cambiarEstado } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { puedeCotizar } from '../lib/accesoProduccion'
 import { useSyncPolling } from '../lib/useSyncPolling'
+import SeguimientoProduccion from '../components/SeguimientoProduccion'
 
 const TAB_DEFS = [
   { id: 'cotizaciones', label: 'Cotizaciones' },
+  { id: 'produccion', label: 'Seguimiento de producción' },
 ]
 
 const STATUS_ALL = { id: '', label: 'Todos', cls: '' }
@@ -133,7 +135,11 @@ export default function CotizacionList() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const puedeEditar = puedeCotizar(user)
-  const [tab, setTab] = useState('cotizaciones')
+  // ?tab=produccion lands straight on the production follow-up (linked from a
+  // converted quote).
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = TAB_DEFS.some(t => t.id === searchParams.get('tab')) ? searchParams.get('tab') : 'cotizaciones'
+  const setTab = (id) => setSearchParams(id === 'cotizaciones' ? {} : { tab: id }, { replace: true })
   const [cotizaciones, setCotizaciones] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -174,7 +180,7 @@ export default function CotizacionList() {
     load('', true)
   }, [])
 
-  useSyncPolling({ cotizaciones: () => load(paramsRef.current) }, { enabled: confirmDelete == null })
+  useSyncPolling({ cotizaciones: () => load(paramsRef.current) }, { enabled: confirmDelete == null && tab === 'cotizaciones' })
 
   const buildParams = (s, st) => {
     const parts = []
@@ -274,6 +280,7 @@ export default function CotizacionList() {
           ))}
         </div>
 
+        {tab === 'produccion' ? <SeguimientoProduccion /> : <>
         {/* Header row */}
         <div style={{ marginBottom: 20 }}>
           <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: 'var(--ink)' }}>
@@ -463,6 +470,7 @@ export default function CotizacionList() {
             </button>
           </div>
         )}
+        </>}
       </div>
 
       <style>{`

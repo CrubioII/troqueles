@@ -9,7 +9,7 @@ import { getCotizacion, getSiguienteNumeroCotizacion, getPapeles, createCotizaci
 import { crearClienteConGuard } from '../lib/clienteDedup'
 import { isValidEmail } from '../lib/validation'
 import { useAuth } from '../context/AuthContext'
-import { puedeCotizar } from '../lib/accesoProduccion'
+import { puedeCotizar, puedeRemisionesGenerales } from '../lib/accesoProduccion'
 import { buildDefaultProcesos, buildBlankState, docToState, stateToDoc, seedProcesosFromApi, computeCalc } from '../lib/opQuoteShared'
 
 // Las cotizaciones siempre son para cliente final: el cliente terciario solo
@@ -430,7 +430,7 @@ export default function CotizacionEdit() {
             {d.estado === 'convertida' && (
               <span className="sub" style={{ marginLeft: 8 }}>
                 · OP creada
-                {ordenId && (
+                {ordenId && puedeRemisionesGenerales(user) && (
                   <button
                     className="btn"
                     style={{ marginLeft: 8, fontSize: 11, padding: '2px 10px' }}

@@ -98,8 +98,12 @@ export function RegistroProcesoForm({ estacion, orden, onCreated, libre = false 
   // (requerida - margen) se pide confirmación y se avisa al Admin.
   const margen = Number(orden?.sobrante || 0)
 
+  // One UV pass per order: picking a UV drops any other UV already picked.
+  const UV = ESTACIONES_CONFIG.barnizadora.procesos
   const toggleAdicional = (id) =>
-    setAdicionales(a => (a.includes(id) ? a.filter(x => x !== id) : [...a, id]))
+    setAdicionales(a => (a.includes(id)
+      ? a.filter(x => x !== id)
+      : [...a.filter(x => !(UV.includes(id) && UV.includes(x))), id]))
 
   const enviar = async (confirmarFaltante, procesosAdicionales = []) => {
     setSaving(true)

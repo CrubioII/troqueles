@@ -169,6 +169,11 @@ export const getClientePerfil = (id) =>
 export const getCotizaciones = (params = '') =>
   apiFetch(`${BASE}/cotizaciones/${params}`).then(json)
 
+// Cotizaciones › Producción: quotes turned into POs and how they're going.
+// params: '?estado=en_curso|terminadas|todas&search=…&cotizacion=ID'
+export const getSeguimientoProduccion = (params = '') =>
+  apiFetch(`${BASE}/cotizaciones/seguimiento/${params}`).then(json)
+
 export const getSiguienteNumeroCotizacion = () =>
   apiFetch(`${BASE}/cotizaciones/siguiente_numero/`).then(json)
 

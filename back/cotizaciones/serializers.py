@@ -9,6 +9,26 @@ from . import chain
 from .troquel_prioridades import reordenar_cola_troquel_por_clientes
 
 
+def _validar_uv_unico(serializer, attrs):
+    """Reject saving more than one UV type. A record that already had several
+    (saved before the rule) keeps saving as long as it doesn't add more, so the
+    autosave of an old quote/PO isn't stuck on a 400."""
+    procesos = attrs.get("procesos")
+    if procesos is None:
+        return attrs
+    nuevos = chain.uv_activos(procesos)
+    if len(nuevos) <= 1:
+        return attrs
+    instance = serializer.instance
+    if instance is not None:
+        previos = chain.uv_activos(
+            [{"proceso_id": p.proceso_id, "active": p.active} for p in instance.procesos.all()]
+        )
+        if set(nuevos) <= set(previos):
+            return attrs
+    raise serializers.ValidationError({"procesos": chain.UV_UNICO_ERROR})
+
+
 class ClienteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cliente
@@ -153,6 +173,9 @@ class CotizacionSerializer(serializers.ModelSerializer):
             "orden_id",
         ]
         read_only_fields = ["id", "numero", "creado", "modificado"]
+
+    def validate(self, attrs):
+        return _validar_uv_unico(self, attrs)
 
     def get_orden_id(self, obj):
         orden = obj.ordenes.first()
@@ -428,6 +451,9 @@ class OrdenSerializer(serializers.ModelSerializer):
             "remision_id", "remision_generada",
         ]
         read_only_fields = ["id", "numero", "cotizacion", "origen", "creado", "modificado"]
+
+    def validate(self, attrs):
+        return _validar_uv_unico(self, attrs)
 
     def get_valor_unitario_efectivo(self, obj):
         return _orden_valor_unitario_efectivo(obj)
