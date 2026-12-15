@@ -322,8 +322,9 @@ input.input[type="number"]::-webkit-inner-spin-button {
   border-radius: 999px;
   font-size: 11px; font-weight: 600;
   border: 1px solid transparent;
+  white-space: nowrap; line-height: 1.4;
 }
-.badge .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.badge .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; flex-shrink: 0; }
 .badge.draft { background: var(--surface-2); color: var(--ink-2); border-color: var(--line-strong); }
 .badge.sent { background: var(--info-soft); color: var(--info); border-color: #BFCDE3; }
 .badge.approved { background: var(--ok-soft); color: var(--ok); border-color: #B5DEC4; }

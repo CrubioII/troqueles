@@ -5,7 +5,7 @@ import { useGuardedAction, useGuardedNavigate } from '../context/UnsavedChangesC
 import { Icon } from './Icons'
 import { CampanaNotificaciones } from './Notificaciones'
 import { useNuevaVersion } from '../lib/useNuevaVersion'
-import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeFacturacion, soloFacturacion, puedeAlgunaRemision, puedeCotizar } from '../lib/accesoProduccion'
+import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeFacturacion, soloFacturacion, puedeAlgunaRemision, puedeCotizar, tieneProduccion } from '../lib/accesoProduccion'
 
 // `estacion`/`troqueles`/`remisionesGenerales`: qué le exige este link al rol
 // de producción del Operador (ver back/cotizaciones/roles.py). Sin ninguno de
@@ -184,7 +184,7 @@ export default function Layout() {
   const navLinks = NAV_LINKS.filter(l => {
     if (l.facturacion) return puedeFacturacion(user)
     if (l.cotizaciones) return puedeCotizar(user)
-    if (l.produccion) return !soloFacturacion(user)
+    if (l.produccion) return tieneProduccion(user)
     return isAdmin || !l.adminOnly
   })
   const rolLabel = isAdmin ? 'Administrador' : soloFacturacion(user) ? 'Contabilidad' : user?.cotizaciones ? 'Comercial' : 'Operador'
@@ -226,12 +226,7 @@ export default function Layout() {
         {/* Brand */}
         <div style={{ padding: collapsed ? '18px 0 16px' : '18px 16px 16px', borderBottom: '1px solid var(--line)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, justifyContent: collapsed ? 'center' : 'flex-start' }}>
-            <div style={{
-              width: 30, height: 30, borderRadius: 6,
-              background: 'var(--ink)', color: 'var(--bg)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 11, fontWeight: 700, letterSpacing: '-0.02em', flexShrink: 0,
-            }}>TI</div>
+            <img src="/logo.png" alt="Troqueles INK" width={30} height={30} style={{ flexShrink: 0, display: 'block' }} />
             {!collapsed && (
               <div>
                 <div style={{ fontWeight: 700, fontSize: 13, lineHeight: 1.2 }}>Troqueles INK</div>
@@ -362,12 +357,7 @@ export default function Layout() {
                 <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
               </svg>
             </button>
-            <div style={{
-              width: 26, height: 26, borderRadius: 6,
-              background: 'var(--ink)', color: 'var(--bg)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 10, fontWeight: 700, letterSpacing: '-0.02em', flexShrink: 0,
-            }}>TI</div>
+            <img src="/logo.png" alt="Troqueles INK" width={26} height={26} style={{ flexShrink: 0, display: 'block' }} />
             <div style={{ fontWeight: 700, fontSize: 13 }}>Troqueles INK</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -424,12 +414,7 @@ export default function Layout() {
       <aside className={`app-drawer-panel${drawerOpen ? ' open' : ''}`}>
         <div className="app-drawer-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <div style={{
-              width: 28, height: 28, borderRadius: 6,
-              background: 'var(--ink)', color: 'var(--bg)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 11, fontWeight: 700, letterSpacing: '-0.02em', flexShrink: 0,
-            }}>TI</div>
+            <img src="/logo.png" alt="Troqueles INK" width={28} height={28} style={{ flexShrink: 0, display: 'block' }} />
             <div>
               <div style={{ fontWeight: 700, fontSize: 13, lineHeight: 1.2 }}>Troqueles INK</div>
               <div style={{ fontSize: 10, color: 'var(--ink-3)', marginTop: 1 }}>Guía de navegación</div>

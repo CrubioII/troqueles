@@ -47,12 +47,7 @@ export default function Login() {
       }}>
         {/* Brand */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 28 }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: 6,
-            background: 'var(--ink)', color: 'var(--bg)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 12, fontWeight: 700, flexShrink: 0,
-          }}>TI</div>
+          <img src="/logo.png" alt="Troqueles INK" width={32} height={32} style={{ flexShrink: 0, display: 'block' }} />
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>Troqueles INK</div>
             <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>Sistema de gestión</div>

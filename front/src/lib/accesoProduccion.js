@@ -51,3 +51,22 @@ export function puedeCotizar(user) {
   if (!user) return false
   return user.role === 'admin' || !!user.cotizaciones
 }
+
+// Algún rol de producción (estación, troqueles o remisiones generales). Sin
+// ninguno el Hub de Producción sale vacío, así que no se muestra.
+export function tieneProduccion(user) {
+  if (!user) return false
+  if (user.role === 'admin') return true
+  return (user.estaciones || []).length > 0 || !!user.troqueles || !!user.remisionesGenerales
+}
+
+// Página de aterrizaje tras el login (y destino de los guards de ruta).
+// La comercial entra a Cotizaciones aunque además tenga rol de producción.
+export function paginaInicio(user) {
+  if (!user) return '/login'
+  if (user.role === 'admin') return '/'
+  if (puedeCotizar(user)) return '/cotizaciones'
+  if (tieneProduccion(user)) return '/produccion'
+  if (puedeFacturacion(user)) return '/facturacion'
+  return '/produccion'
+}

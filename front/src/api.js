@@ -192,13 +192,6 @@ export const updateCotizacion = (id, data) =>
     body: JSON.stringify(data),
   }).then(jsonConCodigo)
 
-// Copia una cotización (con sus procesos) como borrador nuevo — mismo producto,
-// condiciones distintas (p. ej. tarifa con o sin suministros del cliente)
-export const duplicarCotizacion = (id) =>
-  apiFetch(`${BASE}/cotizaciones/${id}/duplicar/`, {
-    method: 'POST',
-  }).then(json)
-
 export const deleteCotizacion = (id) =>
   apiFetch(`${BASE}/cotizaciones/${id}/`, {
     method: 'DELETE',

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/Icons'
 import { fmtNum, STATUS_DEFS } from '../components/core'
-import { getCotizaciones, deleteCotizacion, duplicarCotizacion, cambiarEstado } from '../api'
+import { getCotizaciones, deleteCotizacion, cambiarEstado } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { puedeCotizar } from '../lib/accesoProduccion'
 import { useSyncPolling } from '../lib/useSyncPolling'
@@ -196,20 +196,6 @@ export default function CotizacionList() {
   const handleStatus = (st) => {
     setStatusFilter(st)
     applyFilters(search, st)
-  }
-
-  const [duplicating, setDuplicating] = useState(null)
-
-  const handleDuplicate = (e, cot) => {
-    e.stopPropagation()
-    if (duplicating) return
-    setDuplicating(cot.id)
-    duplicarCotizacion(cot.id)
-      .then(nueva => navigate(`/cotizaciones/${nueva.id}`))
-      .catch(() => {
-        setDuplicating(null)
-        alert('No se pudo duplicar la cotización')
-      })
   }
 
   const handleDelete = (e, cot) => {
@@ -417,24 +403,6 @@ export default function CotizacionList() {
                       </td>
                       <td style={{ padding: '12px 8px', whiteSpace: 'nowrap', width: 1 }}>
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>
-                          <button
-                            className="btn"
-                            style={{ padding: '4px 10px', fontSize: 11, flexShrink: 0 }}
-                            onClick={e => { e.stopPropagation(); navigate(`/cotizaciones/${cot.id}`) }}
-                          >
-                            Abrir
-                          </button>
-                          {puedeEditar && (
-                            <button
-                              className="btn"
-                              style={{ padding: '4px 8px', flexShrink: 0, opacity: duplicating === cot.id ? 0.5 : 1 }}
-                              title="Duplicar cotización (misma referencia, nueva tarifa)"
-                              disabled={duplicating === cot.id}
-                              onClick={e => handleDuplicate(e, cot)}
-                            >
-                              <Icon.Duplicate />
-                            </button>
-                          )}
                           <div style={{ width: 34, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
                             {puedeEditar && cot.estado !== 'convertida' && (
                               confirmDelete === cot.id ? (

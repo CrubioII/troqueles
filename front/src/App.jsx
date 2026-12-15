@@ -23,7 +23,7 @@ import EstacionMaquina from './pages/EstacionMaquina'
 import Login from './pages/Login'
 import Facturacion from './pages/Facturacion'
 import FacturaDetalle from './pages/FacturaDetalle'
-import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeAlgunaRemision, puedeFacturacion, soloFacturacion, puedeCotizar } from './lib/accesoProduccion'
+import { puedeEstacion, puedeTroqueles, puedeRemisionesGenerales, puedeAlgunaRemision, puedeFacturacion, puedeCotizar, tieneProduccion, paginaInicio } from './lib/accesoProduccion'
 
 function ProtectedRoute({ children }) {
   const { user, ready } = useAuth()
@@ -37,7 +37,7 @@ function AdminRoute({ children }) {
   const { user, ready } = useAuth()
   if (!ready) return null
   if (!user) return <Navigate to="/login" replace />
-  if (user.role !== 'admin') return <Navigate to={soloFacturacion(user) ? '/facturacion' : '/produccion'} replace />
+  if (user.role !== 'admin') return <Navigate to={paginaInicio(user)} replace />
   return children
 }
 
@@ -48,7 +48,7 @@ function RolRoute({ children, check }) {
   const { user, ready } = useAuth()
   if (!ready) return null
   if (!user) return <Navigate to="/login" replace />
-  if (!check(user)) return <Navigate to={soloFacturacion(user) ? '/facturacion' : '/produccion'} replace />
+  if (!check(user)) return <Navigate to={paginaInicio(user)} replace />
   return children
 }
 
@@ -72,7 +72,7 @@ function AppRoutes() {
         <Route path="/clientes/:id" element={<AdminRoute><ClienteDetail /></AdminRoute>} />
         <Route path="/facturacion" element={<RolRoute check={puedeFacturacion}><Facturacion /></RolRoute>} />
         <Route path="/facturacion/:id" element={<RolRoute check={puedeFacturacion}><FacturaDetalle /></RolRoute>} />
-        <Route path="/produccion" element={<RolRoute check={u => !soloFacturacion(u)}><ProduccionHub /></RolRoute>} />
+        <Route path="/produccion" element={<RolRoute check={u => tieneProduccion(u) || paginaInicio(u) === '/produccion'}><ProduccionHub /></RolRoute>} />
         {/* Cadena de producción: una sola pantalla, cuatro estaciones */}
         <Route path="/produccion/impresora" element={<RolRoute check={u => puedeEstacion(u, 'impresora')}><EstacionMaquina estacion="impresora" /></RolRoute>} />
         <Route path="/produccion/laminadora" element={<RolRoute check={u => puedeEstacion(u, 'laminadora')}><EstacionMaquina estacion="laminadora" /></RolRoute>} />
