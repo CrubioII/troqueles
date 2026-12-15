@@ -5,6 +5,7 @@ import { fmtCOP, fmtNum, CONDICIONES_PAGO, Section } from '../components/core'
 import { SectionGenerales, SectionPapel, SectionProcesos, SectionCondiciones, SectionAcciones } from '../components/sections'
 import LiquidationPanel from '../components/LiquidationPanel'
 import { useAutosave } from '../hooks/useAutosave'
+import { confirmar } from '../context/ConfirmContext'
 import { getCotizacion, getSiguienteNumeroCotizacion, getPapeles, createCotizacion, updateCotizacion, cambiarEstado, updateCliente, deleteCotizacion, crearOpDesdeCotizacion } from '../api'
 import { crearClienteConGuard } from '../lib/clienteDedup'
 import { isValidEmail } from '../lib/validation'
@@ -64,6 +65,17 @@ export default function CotizacionEdit() {
     setData(prev => ({ ...prev, ...patch }))
   }
   const setProc = (pid, patch) => setProcesos(prev => ({ ...prev, [pid]: { ...prev[pid], ...patch } }))
+  // Varios procesos "Otros": otros_1, otros_2… además del "otros" base.
+  const addOtherProcess = () => setProcesos(prev => {
+    const ids = Object.keys(prev).filter(k => /^otros_\d+$/.test(k)).map(k => Number(k.slice(6)))
+    const pid = `otros_${Math.max(0, ...ids) + 1}`
+    return { ...prev, [pid]: { ...buildDefaultProcesos().otros, active: true, descripcion: '' } }
+  })
+  const removeOtherProcess = (pid) => setProcesos(prev => {
+    const next = { ...prev }
+    delete next[pid]
+    return next
+  })
   const toggle = (k) => setOpen(o => ({ ...o, [k]: !o[k] }))
 
   // Consecutivo de una cotización aún sin guardar: vista previa del número que
@@ -192,7 +204,7 @@ export default function CotizacionEdit() {
     }
   }
 
-  const { status: saveStatus, retry: retrySave, flush: flushSave, markPristine } = useAutosave(
+  const { status: saveStatus, retry: retrySave, flush: flushSave, markPristine, dirty } = useAutosave(
     useMemo(() => {
       const { id, numero, ...dComparable } = d
       return { d: dComparable, procesos }
@@ -257,6 +269,32 @@ export default function CotizacionEdit() {
     }
   }
 
+  // Quitar una cotización de la sesión (no la borra: si está guardada sigue en
+  // el listado de Cotizaciones). Las pestañas que no están en pantalla ya se
+  // guardaron al cambiar de pestaña; la actual puede tener cambios sin guardar.
+  const handleQuitarTab = async (key) => {
+    if (tabs.length < 2 || empezandoNueva) return
+    if (key === activeTab) {
+      if (!d.id || dirty) {
+        const ok = await confirmar({
+          title: `¿Quitar ${d.id ? d.numero : 'esta cotización'} de la sesión?`,
+          message: d.id
+            ? 'Los cambios sin guardar se pierden. La cotización sigue en el listado de Cotizaciones.'
+            : 'Esta cotización no se ha guardado: se pierde por completo.',
+          confirmLabel: 'Quitar',
+          danger: true,
+        })
+        if (!ok) return
+      }
+      const idx = tabs.findIndex(tab => tab.key === key)
+      const vecina = tabs[idx + 1] || tabs[idx - 1]
+      setTabs(prev => prev.filter(tab => tab.key !== key))
+      activateTab(vecina)
+      return
+    }
+    setTabs(prev => prev.filter(tab => tab.key !== key))
+  }
+
   const handleNuevaCotizacion = async () => {
     if (empezandoNueva) return
     setEmpezandoNueva(true)
@@ -273,6 +311,41 @@ export default function CotizacionEdit() {
         }),
       }
       const nextProcesos = buildDefaultProcesos()
+      const key = Math.max(...tabs.map(tab => tab.key)) + 1
+      setTabs(prev => [...prev, { key, id: null, data: nextData, procesos: nextProcesos,
+        originalEstado: 'borrador', ordenId: null }])
+      activateTab({ key, id: null, data: nextData, procesos: nextProcesos })
+      previsualizarNumero(key)
+    } catch {
+      // Keep the current quote open so its unsaved edits are not lost.
+    } finally {
+      setEmpezandoNueva(false)
+    }
+  }
+
+  // Duplicar: guarda la actual y abre una copia exacta como cotización nueva e
+  // independiente (su propio número al guardarse). Sirve para cotizar la misma
+  // pieza con otro papel u otro proceso y comparar precios.
+  const handleDuplicar = async () => {
+    if (empezandoNueva) return
+    setEmpezandoNueva(true)
+    try {
+      const saved = await saveCurrentTab()
+      const blank = buildBlankState('cot')
+      const nextData = {
+        ...d,
+        ...(saved ? clientFields(saved) : {}),
+        id: null,
+        numero: blank.numero,
+        fecha: blank.fecha,
+        estado: 'borrador',
+        // Precios sin fijar: la copia recalcula al cambiar papel o procesos.
+        valorUnitarioOverride: null,
+        valorTotalOverride: null,
+        totalCostosOverride: null,
+        subtotalOverride: null,
+      }
+      const nextProcesos = structuredClone(procesos)
       const key = Math.max(...tabs.map(tab => tab.key)) + 1
       setTabs(prev => [...prev, { key, id: null, data: nextData, procesos: nextProcesos,
         originalEstado: 'borrador', ordenId: null }])
@@ -347,7 +420,8 @@ export default function CotizacionEdit() {
 
   return (
     <div className="app">
-      {/* Topbar */}
+      {/* Topbar + pestañas de la sesión: bajan juntas al hacer scroll */}
+      <div className="page-header-sticky">
       <div className="topbar">
         <div className="brand">
           <button
@@ -373,6 +447,15 @@ export default function CotizacionEdit() {
           >
             {empezandoNueva ? 'Guardando…' : '+ Nueva cotización'}
           </button>
+          <button
+            className="btn"
+            style={{ padding: '2px 10px', fontSize: 12 }}
+            disabled={empezandoNueva || saveStatus === 'saving'}
+            onClick={handleDuplicar}
+            title="Guarda esta cotización y abre una copia igual como cotización nueva"
+          >
+            Duplicar
+          </button>
           {saveError && (
             <span role="alert" style={{ color: 'var(--danger, #c0392b)', fontSize: 12 }}>
               No se guardó: {saveError}
@@ -388,8 +471,8 @@ export default function CotizacionEdit() {
           const current = tab.key === activeTab
           const quote = current ? d : tab.data
           return (
+            <span key={tab.key} className="session-tab">
             <button
-              key={tab.key}
               type="button"
               className="btn"
               onClick={() => handleSelectTab(tab.key)}
@@ -403,8 +486,16 @@ export default function CotizacionEdit() {
               {quote?.id || (quote?.numero && !quote.numero.includes('?')) ? quote.numero : `Nueva ${tab.key + 1}`}
               {quote?.referencia ? ` · ${quote.referencia.slice(0, 28)}` : ''}
             </button>
+            {tabs.length > 1 && (
+              <button type="button" className="session-tab-close" title="Quitar de la sesión"
+                aria-label="Quitar de la sesión"
+                disabled={empezandoNueva || saveStatus === 'saving'}
+                onClick={() => handleQuitarTab(tab.key)}>×</button>
+            )}
+            </span>
           )
         })}
+      </div>
       </div>
 
       {/* Phase stepper */}
@@ -485,7 +576,7 @@ export default function CotizacionEdit() {
               <span>· Costo procesos:</span> <span className="v mono">{fmtCOP(calc.totalProcesos)}</span>
             </>}
           >
-            <SectionProcesos procesos={procesos} setProc={setProc} autoValues={calc.autoValues} cantidadProduccion={calc.cantidadProduccion} />
+            <SectionProcesos procesos={procesos} setProc={setProc} autoValues={calc.autoValues} cantidadProduccion={calc.cantidadProduccion} allowMultipleOtros onAddOther={addOtherProcess} onRemoveOther={removeOtherProcess} />
             <div className="note" style={{ marginTop: 14 }}>
               <Icon.Info />
               <span>Los procesos marcados aquí se convertirán automáticamente en las tareas activas de la Orden de Producción al confirmar la cotización.</span>

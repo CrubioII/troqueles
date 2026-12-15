@@ -23,7 +23,6 @@ from weasyprint import HTML as WeasyprintHTML
 
 
 _LOGO_PATH = os.path.join(settings.BASE_DIR, "cotizaciones", "static", "cotizaciones", "logo.png")
-_FIRMA_PATH = os.path.join(settings.BASE_DIR, "cotizaciones", "static", "cotizaciones", "firma.png")
 
 # Pre-warm WeasyPrint font engine so the first real PDF request isn't slow
 def _warmup_weasyprint():
@@ -43,12 +42,26 @@ def _logo_data_uri():
         return ""
 
 
-def _firma_data_uri():
-    try:
-        with open(_FIRMA_PATH, "rb") as f:
-            return "data:image/png;base64," + base64.b64encode(f.read()).decode()
-    except Exception:
-        return ""
+# Firma de los PDF de cotización: la del usuario que genera el documento.
+# Nombre = nombre completo del usuario (Django admin › Usuarios); mientras no
+# esté cargado, estos usuarios conocidos firman con su nombre por el username.
+FIRMA_EMAIL = "comercial@troquelesink.com"
+FIRMA_TELEFONOS = ["316-320-0207", "317-825-6778"]
+_FIRMANTES_POR_USUARIO = {
+    "jessica": "Jessica Morales Holguín",
+    "catalina": "Catalina Martínez",
+}
+
+
+def _firma_ctx(user):
+    nombre = ""
+    if user is not None and getattr(user, "is_authenticated", False):
+        nombre = (user.get_full_name() or "").strip()
+        if not nombre:
+            username = (user.username or "").lower()
+            nombre = next((n for clave, n in _FIRMANTES_POR_USUARIO.items() if clave in username), "")
+            nombre = nombre or user.username
+    return {"nombre": nombre, "email": FIRMA_EMAIL, "telefonos": FIRMA_TELEFONOS}
 
 
 def _fmt_opcion_cot(o):
@@ -1647,7 +1660,7 @@ class CotizacionViewSet(viewsets.ModelViewSet):
             "valor_unitario_label": str(request.data.get("valor_unitario_label", "") or "Valor unitario")[:40],
             "valor_total": _fmt_cop(request.data.get("valor_total", 0)),
             "logo_uri": _logo_data_uri(),
-            "firma_uri": _firma_data_uri(),
+            "firma": _firma_ctx(request.user),
         }
         raw_opciones = request.data.get("opciones") or []
         ctx["opciones"] = [_fmt_opcion_cot(o) for o in raw_opciones] if len(raw_opciones) >= 2 else []
@@ -1701,7 +1714,7 @@ class CotizacionViewSet(viewsets.ModelViewSet):
             "valor_unitario_label": str(request.data.get("valor_unitario_label", "") or "Valor unitario")[:40],
             "valor_total": _fmt_cop(request.data.get("valor_total", 0)),
             "logo_uri": _logo_data_uri(),
-            "firma_uri": _firma_data_uri(),
+            "firma": _firma_ctx(request.user),
         }
         raw_opciones = request.data.get("opciones") or []
         ctx["opciones"] = [_fmt_opcion_cot(o) for o in raw_opciones] if len(raw_opciones) >= 2 else []
@@ -1825,6 +1838,7 @@ class DocumentoClienteViewSet(viewsets.ModelViewSet):
     def _build_pdf_ctx(self, doc):
         return {
             "doc": doc,
+            "firma": _firma_ctx(self.request.user),
             "items": [
                 {
                     "referencia": item.referencia,

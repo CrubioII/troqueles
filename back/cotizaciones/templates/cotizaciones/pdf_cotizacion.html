@@ -242,9 +242,9 @@
 
   <!-- Firma -->
   <div class="firma">
-    {% if firma_uri %}<img src="{{ firma_uri }}" alt="Firma">{% endif %}
-    <div class="firma-nombre">ALEXANDER RESTREPO HURTADO</div>
-    <div class="firma-cel">Celular 3163612828</div>
+    {% if firma.nombre %}<div class="firma-nombre">{{ firma.nombre|upper }}</div>{% endif %}
+    <div class="firma-cel">{{ firma.email }}</div>
+    <div class="firma-cel">Cel. {{ firma.telefonos|join:" · " }}</div>
   </div>
 
   <div class="footer">

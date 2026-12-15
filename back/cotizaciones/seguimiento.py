@@ -18,6 +18,8 @@ OTROS_LABELS = {
     "muestra": "Muestra",
     "troquel": "Troquel",
     "estampado": "Estampado",
+    "cliset": "Cliset",
+    "repujado": "Repujado",
     "pegante": "Pegante",
     "terminado": "Terminado",
     "cajas": "Cajas de empaque",
@@ -29,7 +31,7 @@ OTROS_LABELS = {
 ORDEN_PROCESOS = [
     "diseno", "muestra", "troquel",
     "corteInicial", "impresion", "laminado", "uvTotal", "uvParcial", "uvReserva",
-    "estampado", "troquelado", "corteFinal",
+    "estampado", "cliset", "troquelado", "repujado", "corteFinal",
     "pegante", "terminado", "cajas", "envio", "recogida",
 ]
 _POSICION = {p: i for i, p in enumerate(ORDEN_PROCESOS)}

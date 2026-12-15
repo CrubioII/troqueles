@@ -92,6 +92,8 @@ export function impresionDesglose(p, cantidadProduccion) {
   return { lados, coloresTotales, planchasActivas, planchasCantidad, planchasPrecio, planchasCosto, total }
 }
 
+// Troquel, troquelado, muestra, diseño y terminado no se proponen: son internos
+// (quien quiera, los agrega a mano en el documento).
 // Especificaciones para el documento que se envía al cliente: una viñeta por
 // cosa que lleva el producto ("Papel Propalcote 300 g", "Impresión full color
 // por 2 lados", "UV parcial"…). Nunca precios ni datos internos (diseñador,
@@ -143,14 +145,13 @@ export function especificacionesParaCliente(cot, papeles = []) {
   if (procs.uvParcial) items.push('UV parcial')
   if (procs.uvReserva) items.push('UV reserva')
   if (procs.estampado) items.push('Estampado')
-  if (procs.troquelado || procs.troquel) items.push('Troquelado')
-  if (procs.terminado) items.push(procs.terminado.colaminadoActive ? 'Terminado con colaminado' : 'Terminado')
+  if (procs.repujado) items.push('Repujado')
   if (procs.pegante) items.push('Pegado')
-  if (procs.diseno) items.push('Diseño')
-  if (procs.muestra) items.push('Muestra')
   if (procs.envio) items.push('Envío')
-  const otros = (procs.otros?.descripcion || '').trim()
-  if (otros) items.push(otros.charAt(0).toUpperCase() + otros.slice(1))
+  Object.keys(procs).filter(id => /^otros(_\d+)?$/.test(id)).sort().forEach(id => {
+    const otros = (procs[id]?.descripcion || '').trim()
+    if (otros) items.push(otros.charAt(0).toUpperCase() + otros.slice(1))
+  })
   return items
 }
 
@@ -200,6 +201,15 @@ export function seedProcesosFromApi(apiProcesos) {
       }
     }
   })
+  // Antes el cliset era un cobro dentro de Estampado (clisetsCantidad × clisetsPrecio);
+  // ahora es su propio proceso. Los documentos viejos lo pasan a `cliset` al abrirse.
+  const est = fromApi.estampado
+  const clisetsCantidad = Number(est?.clisetsCantidad) || 0
+  const clisetsPrecio = Number(est?.clisetsPrecio) || 0
+  if (clisetsCantidad * clisetsPrecio > 0 && !(apiProcesos || []).some(p => p.proceso_id === 'cliset')) {
+    fromApi.cliset = { ...fromApi.cliset, active: !!est.active, cantidad: clisetsCantidad, precioUnit: clisetsPrecio }
+  }
+  if (est) { delete est.clisetsCantidad; delete est.clisetsPrecio }
   return fromApi
 }
 
@@ -233,16 +243,16 @@ export function buildBlankState(kind = 'cot') {
     precioPliego: 0,
     costoPapelOverride: null,
     corteInicialActive: false,
-    corteInicialPrecio: 15000,
+    corteInicialPrecio: 0,
     corteFinalActive: false,
-    corteFinalPrecio: 15000,
+    corteFinalPrecio: 0,
 
     valorUnitarioOverride: null,
     valorTotalOverride: null,
     totalCostosOverride: null,
     subtotalOverride: null,
 
-    margen: 80,
+    margen: 70,
 
     condicionPago: kind === 'op' ? 'mismo' : '30',
     condicionCustom: '',
@@ -287,16 +297,16 @@ export function docToState(doc, papelCatalog, kind = 'cot') {
     precioPliego: parseFloat(doc.precio_pliego) || (papelObj ? parseFloat(papelObj.precio) : 0),
     costoPapelOverride: doc.costo_papel_override != null ? parseFloat(doc.costo_papel_override) : null,
     corteInicialActive: !!doc.corte_inicial_active,
-    corteInicialPrecio: parseFloat(doc.corte_inicial_precio) || 15000,
+    corteInicialPrecio: parseFloat(doc.corte_inicial_precio) || 0,
     corteFinalActive: !!doc.corte_final_active,
-    corteFinalPrecio: parseFloat(doc.corte_final_precio) || 15000,
+    corteFinalPrecio: parseFloat(doc.corte_final_precio) || 0,
 
     valorUnitarioOverride: doc.valor_unitario_override != null ? parseFloat(doc.valor_unitario_override) : null,
     valorTotalOverride: doc.valor_total_override != null ? parseFloat(doc.valor_total_override) : null,
     totalCostosOverride: doc.total_costos_override != null ? parseFloat(doc.total_costos_override) : null,
     subtotalOverride: doc.subtotal_override != null ? parseFloat(doc.subtotal_override) : null,
 
-    margen: doc.margen != null ? parseFloat(doc.margen) : 80,
+    margen: doc.margen != null ? parseFloat(doc.margen) : 70,
 
     condicionPago: doc.condicion_pago || (kind === 'op' ? 'mismo' : '30'),
     condicionCustom: doc.condicion_custom || '',
@@ -428,9 +438,9 @@ export function computeCalc(d, procesos) {
   const lamRetiroCm = applyChargeMode(lamP.retiroChargeMode, lamP.retiroValorBase, cantidadProduccion)
   const laminadoTiro = lamTiroCm ? lamTiroCm.costo : laminadoTiroAuto
   const laminadoRetiro = lamRetiroCm ? lamRetiroCm.costo : laminadoRetiroAuto
-  const cajasP = procesos.cajas || {}
-  const cajasAuto = Math.round((cajasP.cantidad || 0) * (cajasP.precioUnit || 0))
-  const autoValues = { laminado: { tiro: laminadoTiro, retiro: laminadoRetiro }, cajas: cajasAuto }
+  // Procesos por unidad (cajas, cliset): cantidad × precio unitario.
+  const porUnidad = (id) => Math.round((procesos[id]?.cantidad || 0) * (procesos[id]?.precioUnit || 0))
+  const autoValues = { laminado: { tiro: laminadoTiro, retiro: laminadoRetiro }, cajas: porUnidad('cajas'), cliset: porUnidad('cliset') }
 
   const costoCorteInicial = d.corteInicialActive ? (d.corteInicialPrecio || 0) : 0
   const costoCorteFinal = d.corteFinalActive ? (d.corteFinalPrecio || 0) : 0
@@ -477,11 +487,16 @@ export function computeCalc(d, procesos) {
       return
     }
     if (pdef.id === 'laminado') {
+      if (p.costoOverride != null) {
+        const lados = [p.tiroActive && `Tiro (${p.tiroTipoLaminado || 'Mate'})`, p.retiroActive && `Retiro (${p.retiroTipoLaminado || 'Mate'})`].filter(Boolean)
+        addRow({ id: 'laminado', nombre: lados.length ? `Laminado · ${lados.join(' + ')}` : 'Laminado', costo: p.costoOverride }, null)
+        return
+      }
       if (p.tiroActive) addRow({ id: 'laminado-tiro', nombre: `Laminado · Tiro (${p.tiroTipoLaminado || 'Mate'})`, ...(lamTiroCm || {}), costo: laminadoTiro }, lamTiroCm)
       if (p.retiroActive) addRow({ id: 'laminado-retiro', nombre: `Laminado · Retiro (${p.retiroTipoLaminado || 'Mate'})`, ...(lamRetiroCm || {}), costo: laminadoRetiro }, lamRetiroCm)
       return
     }
-    const cm = p.costoOverride == null ? applyChargeMode(p.chargeMode, p.valorBase, cantidadProduccion) : null
+    const cm = p.costoOverride == null && !pdef.porUnidad ? applyChargeMode(p.chargeMode, p.valorBase, cantidadProduccion) : null
     let costo
     if (p.costoOverride != null) costo = p.costoOverride
     else if (cm) costo = cm.costo
@@ -511,7 +526,7 @@ export function computeCalc(d, procesos) {
   })
   const totalCostosOPAuto = costoPapel + totalProcesos
   const totalCostosOP = d.totalCostosOverride !== null ? d.totalCostosOverride : totalCostosOPAuto
-  const valorUnitarioAuto = d.cantidad > 0 ? Math.round(totalCostosOPAuto / d.cantidad * (1 + (d.margen || 80) / 100)) : 0
+  const valorUnitarioAuto = d.cantidad > 0 ? Math.round(totalCostosOPAuto / d.cantidad * (1 + (d.margen || 70) / 100)) : 0
   const valorUnitario = d.valorUnitarioOverride !== null ? d.valorUnitarioOverride : valorUnitarioAuto
   const valorTotalAuto = d.cantidad * valorUnitario + totalCobrosDirectos
   const valorTotal = d.valorTotalOverride !== null ? d.valorTotalOverride : valorTotalAuto

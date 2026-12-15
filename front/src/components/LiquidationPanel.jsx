@@ -63,18 +63,37 @@ export default function LiquidationPanel({
   }
 
   const saldo = (calc.valorTotal || 0) - (d.abono || 0)
+
+  // En cotizaciones, valor unitario y valor total van amarrados:
+  // total = cantidad × unitario + cobros por cantidad. Editar uno recalcula el otro.
+  const cobrosDirectos = calc.totalCobrosDirectos || 0
+  const cantidad = Number(d.cantidad) || 0
+  const linked = {
+    valorUnitarioOverride: {
+      change: (v) => set({ valorUnitarioOverride: v, valorTotalOverride: Math.round(cantidad * v + cobrosDirectos) }),
+      reset: () => set({ valorUnitarioOverride: null, valorTotalOverride: null }),
+    },
+    valorTotalOverride: {
+      change: (v) => set(cantidad > 0
+        ? { valorTotalOverride: v, valorUnitarioOverride: Math.round(Math.max(v - cobrosDirectos, 0) / cantidad * 100) / 100 }
+        : { valorTotalOverride: v }),
+      reset: () => set({ valorUnitarioOverride: null, valorTotalOverride: null }),
+    },
+  }
+
   // Celda editable u override-able; en modo locked se muestra texto plano
-  const liqCell = (value, overrideKey) =>
-    locked
-      ? <span className="mono">{fmtCOP(value)}</span>
-      : (
-        <LiqInput
-          value={value}
-          onChange={(v) => set({ [overrideKey]: v })}
-          isOverridden={d[overrideKey] !== null}
-          onReset={() => set({ [overrideKey]: null })}
-        />
-      )
+  const liqCell = (value, overrideKey) => {
+    if (locked) return <span className="mono">{fmtCOP(value)}</span>
+    const l = !isOp && linked[overrideKey]
+    return (
+      <LiqInput
+        value={value}
+        onChange={l ? l.change : (v) => set({ [overrideKey]: v })}
+        isOverridden={d[overrideKey] !== null}
+        onReset={l ? l.reset : () => set({ [overrideKey]: null })}
+      />
+    )
+  }
 
   return (
     <div className={'liq' + (collapsed ? ' collapsed' : '')}>
@@ -120,7 +139,7 @@ export default function LiquidationPanel({
               </td>
               <td style={{ paddingTop: 6 }}>
                 {locked ? (
-                  <span className="mono">{d.margen ?? 80} %</span>
+                  <span className="mono">{d.margen ?? 70} %</span>
                 ) : (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end' }}>
                     <input
@@ -128,7 +147,7 @@ export default function LiquidationPanel({
                       inputMode="numeric"
                       className="liq-input mono"
                       style={{ width: 52 }}
-                      value={d.margen ?? 80}
+                      value={d.margen ?? 70}
                       onChange={(e) => {
                         const v = parseFloat(e.target.value.replace(/[^\d.]/g, '')) || 0
                         set({ margen: v })

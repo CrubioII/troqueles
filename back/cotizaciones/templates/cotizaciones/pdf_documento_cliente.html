@@ -160,6 +160,7 @@
     line-height: 1.6;
   }
   .signature .sig-brand { color: #E8945A; }
+  .signature .sig-contact { font-weight: 400; font-size: 11.5px; color: #4A453E; }
 </style>
 </head>
 <body>
@@ -267,7 +268,9 @@
 
   <div class="signature">
     <span class="sig-brand">Troqueles ink</span><br>
-    Alexander Restrepo
+    {% if firma.nombre %}{{ firma.nombre }}<br>{% endif %}
+    <span class="sig-contact">{{ firma.email }}<br>
+    Cel. {{ firma.telefonos|join:" · " }}</span>
   </div>
 
 </div>

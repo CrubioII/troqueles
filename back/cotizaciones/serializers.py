@@ -203,7 +203,7 @@ class CotizacionSerializer(serializers.ModelSerializer):
             return float(obj.valor_unitario_override)
         total = self._total_costos(obj)
         if total is not None and obj.cantidad:
-            margen = float(obj.margen or 80)
+            margen = float(obj.margen or 70)
             return round(total / obj.cantidad * (1 + margen / 100))
         return None
 
@@ -401,7 +401,7 @@ def _orden_valor_unitario_efectivo(obj):
         return float(obj.valor_unitario_override)
     total = _orden_total_costos(obj)
     if total is not None and obj.cantidad:
-        margen = float(obj.margen or 80)
+        margen = float(obj.margen or 70)
         return round(total / obj.cantidad * (1 + margen / 100))
     return None
 

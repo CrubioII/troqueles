@@ -695,7 +695,10 @@ function LaminadoRow({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion,
   const active = !!p.active
   const costoTiro = autoVal?.tiro || 0
   const costoRetiro = autoVal?.retiro || 0
-  const costoTotal = (active && p.tiroActive ? costoTiro : 0) + (active && p.retiroActive ? costoRetiro : 0)
+  const costoCalculado = (active && p.tiroActive ? costoTiro : 0) + (active && p.retiroActive ? costoRetiro : 0)
+  // El total se puede escribir a mano: queda como costoOverride y reemplaza el
+  // cálculo por m² hasta que se restaure con ↺.
+  const costoTotal = p.costoOverride != null ? p.costoOverride : costoCalculado
   return (
     <div className={'proc-row impresion-row' + (active ? ' active' : '')}>
       <div className="impresion-top">
@@ -706,14 +709,20 @@ function LaminadoRow({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion,
         </div>
         {showMoney && (
           <div className="proc-cost">
-            <div className="input-affix">
-              <input
-                type="text" readOnly
-                className="input mono calc"
-                style={{ textAlign: 'right', paddingRight: 38, fontWeight: active ? 600 : 400, cursor: 'default' }}
-                value={Number(Math.round(costoTotal || 0)).toLocaleString('es-CO')}
+            <div style={{ position: 'relative' }}>
+              <MoneyInput
+                className="calc admin-editable"
+                style={{ fontWeight: active ? 600 : 400 }}
+                value={costoTotal}
+                onChange={(v) => onUpdate({ costoOverride: v })}
               />
-              <span className="suffix" style={{ fontSize: 10 }}>COP</span>
+              {p.costoOverride != null && (
+                <span
+                  style={{ position: 'absolute', left: 6, top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: 'var(--accent)', fontSize: 11, fontWeight: 600 }}
+                  onClick={() => onUpdate({ costoOverride: null })}
+                  title="Restaurar al cálculo por m²"
+                >↺</span>
+              )}
             </div>
           </div>
         )}
@@ -752,17 +761,34 @@ function LaminadoRow({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion,
   )
 }
 
-function ProcRowDefault({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion, showMoney = true }) {
+function ProcRowDefault({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion, showMoney = true, onRemove }) {
   const active = !!p.active
-  const cm = applyChargeMode(p.chargeMode, p.valorBase, cantidadProduccion)
+  // Cajas y cliset son siempre cantidad × precio unitario: sin modo de cobro.
+  const esPorUnidad = !!pdef.porUnidad
+  const cm = esPorUnidad ? null : applyChargeMode(p.chargeMode, p.valorBase, cantidadProduccion)
   return (
     <div className={'proc-row' + (active ? ' active' : '')}>
       <Checkbox checked={active} onChange={onToggle} />
       <div className="proc-name">
         {pdef.nombre}
         {pdef.desc && <span className="desc">— {pdef.desc}</span>}
+        {onRemove && (
+          <button type="button" onClick={onRemove} title="Quitar este proceso"
+            style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 15, lineHeight: 1, padding: '0 4px' }}>×</button>
+        )}
       </div>
       <div className="proc-fields">
+        {esPorUnidad && (
+          <>
+            <NumField value={p.cantidad} onChange={v => onUpdate({ cantidad: Math.round(v) })} step={1}
+              placeholder="0" style={{ width: 64, flex: '0 0 64px', textAlign: 'right' }} />
+            <span style={{ fontSize: 11, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>{pdef.porUnidad} ×</span>
+            {showMoney && (
+              <MoneyInput value={p.precioUnit} onChange={(v) => onUpdate({ precioUnit: v })}
+                style={{ width: 110, flex: '0 0 110px' }} suffix="" placeholder="$/u" />
+            )}
+          </>
+        )}
         {pdef.id === 'diseno' && (() => {
           const esLista = DISENADORES.includes(p.disenador)
           // Diseñadores de la lista anterior (Camilo, Laura…) quedan como "Otro" con su nombre
@@ -784,22 +810,9 @@ function ProcRowDefault({ pdef, p, onToggle, onUpdate, autoVal, cantidadProducci
             </>
           )
         })()}
-        {pdef.id === 'cajas' && (
-          <>
-            <div className="input-affix" style={{ width: 90 }}>
-              <NumField value={p.cantidad} onChange={v => onUpdate({ cantidad: Math.round(v) })} step={1} />
-              <span className="suffix" style={{ fontSize: 10 }}>cajas</span>
-            </div>
-            {showMoney && (
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>$/u</span>
-                <MoneyInput value={p.precioUnit} onChange={(v) => onUpdate({ precioUnit: v })} style={{ width: 130 }} suffix="" />
-              </div>
-            )}
-          </>
-        )}
         {(pdef.id === 'otros' || /^otros_\d+$/.test(pdef.id)) && (
           <input className="input" placeholder="Descripción del proceso adicional"
+            style={{ flex: '1 1 0', minWidth: 0 }}
             value={p.descripcion || ''}
             onChange={e => onUpdate({ descripcion: e.target.value })} />
         )}
@@ -808,7 +821,7 @@ function ProcRowDefault({ pdef, p, onToggle, onUpdate, autoVal, cantidadProducci
             <Icon.Info /><span>{pdef.note}</span>
           </div>
         )}
-        {active && showMoney && (
+        {active && showMoney && !esPorUnidad && (
           <ChargeModeSelect
             style={{ flex: '0 0 110px', marginLeft: 'auto' }}
             value={p.chargeMode}
@@ -938,15 +951,11 @@ export function SectionProcesos({ procesos, setProc, autoValues, cantidadProducc
                 />
                 {allowMultipleOtros && pdef.id === 'otros' && <>
                   {Object.keys(procesos).filter(id => /^otros_\d+$/.test(id)).map(id => (
-                    <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div style={{ flex: 1 }}>
-                        <ProcRow showMoney={showMoney} pdef={{ ...pdef, id }} p={procesos[id]}
-                          autoVal={0} cantidadProduccion={cantidadProduccion}
-                          onToggle={() => setProc(id, { active: !procesos[id].active })}
-                          onUpdate={(patch) => setProc(id, patch)} />
-                      </div>
-                      <button className="btn sm" type="button" onClick={() => onRemoveOther(id)}>Quitar</button>
-                    </div>
+                    <ProcRow key={id} showMoney={showMoney} pdef={{ ...pdef, id }} p={procesos[id]}
+                      autoVal={0} cantidadProduccion={cantidadProduccion}
+                      onToggle={() => setProc(id, { active: !procesos[id].active })}
+                      onUpdate={(patch) => setProc(id, patch)}
+                      onRemove={() => onRemoveOther(id)} />
                   ))}
                   <button className="btn sm" type="button" onClick={onAddOther} style={{ margin: '6px 0 10px 36px' }}>+ Agregar otro proceso</button>
                 </>}

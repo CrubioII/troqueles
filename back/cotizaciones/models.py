@@ -195,7 +195,7 @@ class Cotizacion(models.Model):
     total_costos_override = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     subtotal_override = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
 
-    margen = models.DecimalField(max_digits=6, decimal_places=2, default=80)
+    margen = models.DecimalField(max_digits=6, decimal_places=2, default=70)
 
     # Condiciones
     condicion_pago = models.CharField(max_length=20, choices=CONDICION_CHOICES, default="30")
@@ -361,7 +361,7 @@ class OrdenProduccion(models.Model):
     total_costos_override = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     subtotal_override = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
 
-    margen = models.DecimalField(max_digits=6, decimal_places=2, default=80)
+    margen = models.DecimalField(max_digits=6, decimal_places=2, default=70)
 
     abono = models.DecimalField(max_digits=14, decimal_places=2, default=0)
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icons'
-import { fmtCOP, fmtNum, CONDICIONES_PAGO, SaveStatus } from '../components/core'
+import { fmtNum, CONDICIONES_PAGO, SaveStatus } from '../components/core'
 import { useAutosave } from '../hooks/useAutosave'
 import {
   getClientes, getPapeles, getSiguienteNumeroDocumento,
@@ -181,8 +181,10 @@ function ClienteField({ value, clienteId, onChange, onSelect }) {
           setOpen(false)
           return
         }
-        setSuggestions(list)
-        setOpen(list.length > 0)
+        // El cliente ya vinculado no se vuelve a ofrecer en la lista.
+        const otros = clienteId ? list.filter(c => c.id !== clienteId) : list
+        setSuggestions(otros)
+        setOpen(otros.length > 0)
       }).catch(() => {})
     }, 200)
     return () => { active = false; clearTimeout(t) }
@@ -234,14 +236,15 @@ function ClienteField({ value, clienteId, onChange, onSelect }) {
 }
 
 // ── Import-from-cotizacion modal ──
-function ImportCotizacionModal({ clienteId, onImport, onClose }) {
+// Solo cotizaciones en borrador del cliente, sin las que ya están en el documento.
+function ImportCotizacionModal({ clienteId, excluir = [], onImport, onClose }) {
   const [cotizaciones, setCotizaciones] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     if (!clienteId) { setLoading(false); return }
-    getCotizaciones(`?cliente=${clienteId}`)
-      .then(r => setCotizaciones(r.results || r))
+    getCotizaciones(`?cliente=${clienteId}&estado=borrador`)
+      .then(r => setCotizaciones((r.results || r).filter(c => c.estado === 'borrador' && !excluir.includes(c.id) && !excluir.includes(c.numero))))
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [clienteId])
@@ -267,7 +270,7 @@ function ImportCotizacionModal({ clienteId, onImport, onClose }) {
           <div style={{ color: 'var(--ink-3)', textAlign: 'center', padding: 24 }}>Cargando…</div>
         ) : cotizaciones.length === 0 ? (
           <div style={{ color: 'var(--ink-3)', textAlign: 'center', padding: 24 }}>
-            Este cliente no tiene cotizaciones.
+            Este cliente no tiene más cotizaciones en borrador para importar.
           </div>
         ) : (
           <div className="table-scroll">
@@ -479,7 +482,10 @@ export default function DocumentoClienteEdit() {
       const items = prev.items.map((item, i) => {
         if (i !== idx) return item
         const updated = { ...item, ...patch }
-        if (patch.valorUnitario !== undefined || patch.cantidad !== undefined) {
+        // Valor unitario y valor total van amarrados: el que se edita recalcula el otro.
+        if (patch.valorTotal !== undefined) {
+          if (updated.cantidad > 0) updated.valorUnitario = Math.round(updated.valorTotal / updated.cantidad * 100) / 100
+        } else if (patch.valorUnitario !== undefined || patch.cantidad !== undefined) {
           updated.valorTotal = Math.round((updated.valorUnitario || 0) * (updated.cantidad || 0))
         }
         return updated
@@ -487,6 +493,15 @@ export default function DocumentoClienteEdit() {
       return { ...prev, items }
     })
   }
+
+  // Reordenar productos: el orden de la lista es el del PDF (orden = índice).
+  const moveItem = (idx, dir) => setData(prev => {
+    const to = idx + dir
+    if (to < 0 || to >= prev.items.length) return prev
+    const items = [...prev.items]
+    ;[items[idx], items[to]] = [items[to], items[idx]]
+    return { ...prev, items }
+  })
 
   const removeItem = (idx) => setData(prev => ({
     ...prev,
@@ -615,7 +630,8 @@ export default function DocumentoClienteEdit() {
         </div>
 
         {/* Meta section */}
-        <div className="section open" style={{ marginBottom: 16 }}>
+        {/* overflow visible: la lista de clientes sugeridos no queda cortada por la tarjeta */}
+        <div className="section open" style={{ marginBottom: 16, overflow: 'visible', position: 'relative', zIndex: 2 }}>
           <div className="section-header" style={{ padding: '10px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 12, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             Información general
           </div>
@@ -686,22 +702,29 @@ export default function DocumentoClienteEdit() {
               </div>
             </div>
           ) : (
-            d.items.map((item, idx) => (
-              <div key={item._key} style={{
-                borderBottom: idx < d.items.length - 1 ? '1px solid var(--border)' : 'none',
-                padding: '14px 16px',
-                borderLeft: '3px solid var(--accent)',
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                  <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--ink-3)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            // Cada producto es su propia tarjeta con cabecera numerada, para
+            // distinguir de un vistazo dónde empieza y termina cada uno.
+            <div className="dc-items">
+            {d.items.map((item, idx) => (
+              <div key={item._key} className="dc-item">
+                <div className="dc-item-head">
+                  <span className="dc-item-title">
+                    <span className="dc-item-num">{idx + 1}</span>
                     Producto {idx + 1}
                     {item.cotizacionNumero && (
-                      <span className="mono" style={{ background: 'var(--surface-2)', padding: '1px 6px', fontSize: 10, color: 'var(--accent)', borderRadius: 3 }}>
-                        {item.cotizacionNumero}
-                      </span>
+                      <span className="mono dc-item-cot">{item.cotizacionNumero}</span>
                     )}
+                    {item.referencia && <span className="dc-item-ref">· {item.referencia}</span>}
                   </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {d.items.length > 1 && (
+                      <div className="dc-item-order" role="group" aria-label="Ordenar producto">
+                        <button type="button" className="btn" title="Subir" aria-label="Subir producto"
+                          disabled={idx === 0} onClick={() => moveItem(idx, -1)}>↑</button>
+                        <button type="button" className="btn" title="Bajar" aria-label="Bajar producto"
+                          disabled={idx === d.items.length - 1} onClick={() => moveItem(idx, 1)}>↓</button>
+                      </div>
+                    )}
                     <button className="btn" style={{ fontSize: 10, padding: '2px 8px' }}
                       onClick={() => { setImportTarget(idx); setShowImport(true) }}>
                       Reemplazar
@@ -713,6 +736,7 @@ export default function DocumentoClienteEdit() {
                   </div>
                 </div>
 
+                <div className="dc-item-body">
                 {/* Row 1: referencia + tamaño */}
                 <div style={{ display: 'flex', gap: 12, marginBottom: 10, flexWrap: 'wrap' }}>
                   <div style={{ flex: '2 1 200px' }}>
@@ -760,12 +784,11 @@ export default function DocumentoClienteEdit() {
                     <MoneyInput value={item.valorTotal}
                       onChange={v => updateItem(idx, { valorTotal: v })} />
                   </div>
-                  <div style={{ flex: '1 1 auto', color: 'var(--ink-3)', fontSize: 12, paddingBottom: 2 }}>
-                    auto: {fmtCOP(item.cantidad * item.valorUnitario)}
-                  </div>
+                </div>
                 </div>
               </div>
-            ))
+            ))}
+            </div>
           )}
         </div>
 
@@ -839,6 +862,7 @@ export default function DocumentoClienteEdit() {
       {showImport && (
         <ImportCotizacionModal
           clienteId={d.clienteId}
+          excluir={d.items.flatMap(it => [it.cotizacion, it.cotizacionNumero]).filter(Boolean)}
           onImport={handleImport}
           onClose={() => { setShowImport(false); setImportTarget(null) }}
         />
