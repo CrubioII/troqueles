@@ -105,6 +105,11 @@ Inventario de Troqueles (Troqueles.jsx › tab "Inventario", components/Inventar
   — operador and fecha_hora are set by the server (session user, auto_now_add) and ignored on write; no edit/delete via API (405)
   — /api/salidas-inventario/ (list/create, ?search=) — only roles.puede_troqueles (troquelador, general, jefe, Admin); the Admin's tab is read-only in the UI
 
+Facturación bills a PO born from a quote right away (no waiting for production, a remisión or a liquidation — crear_op already froze every price)
+  — Facturación › Pendientes = issued remisiones + `ordenes` (facturacion_views._ops_pendientes_qs: cotizacion set, no active invoice, no issued/merged remisión yet). Once its remisión is issued, the remisión row takes over
+  — `Factura.ordenes` M2M (migration 0083); POST /api/facturas/ takes orden_ids and/or remision_ids. A remisión whose OP is on an active invoice is never pending again
+  — An invoiced OP can't be deleted and its remisión can't be merged with others (views._error_op_facturada)
+
 Remisiones are never deleted, only voided (estado `anulada`) — the REM- consecutive must never lose a number
   — REM- number is taken only together with its PDF (views._render_pdf_numerado: number + render in one transaction, a failed PDF gives the number back); the automatic draft created at OP 100% has none, and "Generar remisión" (consolidar_remision_operador) doesn't number either — front api.js generarRemisionConPdf does generate → PDF, and hands the remisión back to the queue if the PDF fails
   — A remisión without number is never listed: not in Remisiones, Facturación nor the Operador's Historial

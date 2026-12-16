@@ -401,6 +401,11 @@ class OrdenProduccion(models.Model):
                 self.numero = f"OP-{self.pk:04d}"
                 OrdenProduccion.objects.filter(pk=self.pk).update(numero=self.numero)
 
+    def factura_activa(self):
+        """The non-cancelled invoice that bills this OP directly (Facturación
+        bills an OP born from a quote before it has a remission), if any."""
+        return self.facturas.exclude(estado="cancelada").first()
+
     def __str__(self):
         return f"{self.numero} · {self.cliente}"
 
@@ -1083,7 +1088,8 @@ class PerfilOperador(models.Model):
 
 
 class Factura(models.Model):
-    """Invoice the accountant registers against one or more liquidated remissions.
+    """Invoice the accountant registers against one or more issued remissions
+    and/or POs born from a quote (billed straight away, see `ordenes`).
 
     The invoice itself is issued outside this system (DIAN electronic
     invoicing); here the accountant only records its number and grand total
@@ -1107,7 +1113,11 @@ class Factura(models.Model):
     cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT, related_name="facturas")
     total = models.DecimalField(max_digits=14, decimal_places=2)
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="por_cobrar")
-    remisiones = models.ManyToManyField(Remision, related_name="facturas")
+    remisiones = models.ManyToManyField(Remision, related_name="facturas", blank=True)
+    # OPs born from an approved quote are billable as soon as they exist: they
+    # already carry every price, so the accountant does not wait for production
+    # nor for a remission. Once an OP is here its remission is not billed again.
+    ordenes = models.ManyToManyField(OrdenProduccion, related_name="facturas", blank=True)
     observaciones = models.TextField(blank=True, default="")
     estado_cambiado_en = models.DateTimeField(null=True, blank=True)
     creada_por = models.ForeignKey(

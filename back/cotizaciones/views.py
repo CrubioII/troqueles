@@ -414,6 +414,21 @@ def _error_facturada(*remisiones):
     return None
 
 
+def _error_op_facturada(*ops):
+    """Error message if any of these OPs was invoiced straight from its quote
+    (Facturación bills it before its remission). Its remission must then
+    stay on its own: merged into another, the other OPs' items would ride on a
+    document whose OP is already billed."""
+    for op in ops:
+        factura = op.factura_activa() if op is not None and op.pk else None
+        if factura:
+            return (
+                f"La OP {op.numero} ya está en la factura {factura.codigo}; "
+                "su remisión no se puede fusionar con otras."
+            )
+    return None
+
+
 # Remissions created before this moment may be delivered without a
 # generada_en/enviada_en stamp (see remisiones_generadas_operador).
 HISTORIAL_TROQUEL_LEGACY_HASTA = datetime.datetime(2026, 9, 12, tzinfo=datetime.timezone.utc)
@@ -2100,6 +2115,12 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         return OrdenSerializer
 
     def destroy(self, request, *args, **kwargs):
+        factura = self.get_object().factura_activa()
+        if factura:
+            return Response(
+                {"detail": f"La OP ya está en la factura {factura.codigo} y no puede eliminarse."},
+                status=400,
+            )
         try:
             return super().destroy(request, *args, **kwargs)
         except ProtectedError:
@@ -2944,7 +2965,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             remisiones.append(rem)
 
         if len(ops) > 1:
-            error = _error_facturada(*remisiones)
+            error = _error_facturada(*remisiones) or _error_op_facturada(*ops)
             if error:
                 return None, Response({"error": error}, status=409)
         remisiones = [rem or _crear_remision(op) for op, rem in zip(ops, remisiones)]
@@ -3405,7 +3426,9 @@ class RemisionViewSet(viewsets.ModelViewSet):
                 return Response({"error": "Todas las remisiones deben ser del mismo cliente."}, status=400)
             if f.estado != "pendiente":
                 return Response({"error": f"La remisión {f.numero} ya fue enviada o consolidada."}, status=409)
-        error = _error_facturada(target, *fuentes)
+        error = _error_facturada(target, *fuentes) or _error_op_facturada(
+            *(r.orden for r in (target, *fuentes) if r.orden_id)
+        )
         if error:
             return Response({"error": error}, status=409)
 

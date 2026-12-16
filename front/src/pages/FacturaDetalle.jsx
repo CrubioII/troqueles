@@ -29,6 +29,32 @@ function Dato({ label, children }) {
   )
 }
 
+// OP facturada directamente desde su cotización (antes de tener remisión).
+function OrdenFacturada({ op }) {
+  return (
+    <div className="section open" style={{ ...sectionStyle, padding: 0, overflow: 'hidden' }}>
+      <div style={{ padding: '14px 18px', background: 'var(--surface-2)', borderBottom: '1px solid var(--border)' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700, fontSize: 14 }}>Orden de producción</span>
+          <span className="mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>{op.numero}</span>
+          {op.cotizacion_numero && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>· {op.cotizacion_numero}</span>}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>
+          {fmtFecha(op.fecha)} · facturada desde la cotización
+          {op.remision_numero ? ` · remisión ${op.remision_numero}` : ' · aún sin remisión'}
+        </div>
+      </div>
+      <div style={{ padding: 18, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+        <Dato label="Referencia">{op.referencia}</Dato>
+        <Dato label="Trabajo">{op.trabajos?.map(t => NOMBRE_TRABAJO[t] || t).join(' · ')}</Dato>
+        <Dato label="Cantidad">{Number(op.cantidad || 0).toLocaleString('es-CO')}</Dato>
+        <Dato label="Valor unitario">{money(op.valor_unitario)}</Dato>
+        <Dato label="Valor total">{money(op.total)}</Dato>
+      </div>
+    </div>
+  )
+}
+
 function RemisionFacturada({ rem, onPdf, generando }) {
   const desgloseTroquel = { troqueles: rem.troqueles, total_general: rem.total_troqueles }
   const conProcesos = rem.procesos?.length > 0
@@ -155,7 +181,8 @@ export default function FacturaDetalle() {
     || form.fecha !== factura.fecha
     || Number(form.total) !== Number(factura.total)
     || form.observaciones !== (factura.observaciones || '')
-  const sumaRemisiones = factura.remisiones.reduce((s, r) => s + Number(r.total || 0), 0)
+  const ordenes = factura.ordenes || []
+  const sumaRemisiones = [...factura.remisiones, ...ordenes].reduce((s, r) => s + Number(r.total || 0), 0)
   const c = factura.cliente_datos || {}
 
   const guardar = async () => {
@@ -177,7 +204,7 @@ export default function FacturaDetalle() {
     if (estado === factura.estado) return
     if (estado === 'cancelada' && !(await confirmar({
       title: `¿Cancelar la factura ${factura.codigo}?`,
-      message: 'Conserva su registro y sus remisiones vuelven a Pendientes para facturarlas de nuevo.',
+      message: 'Conserva su registro y sus remisiones u OPs vuelven a Pendientes para facturarlas de nuevo.',
       confirmLabel: 'Cancelar factura', cancelLabel: 'No', danger: true,
     }))) return
     setGuardando(true)
@@ -195,7 +222,7 @@ export default function FacturaDetalle() {
   }
 
   const eliminar = async () => {
-    if (!(await confirmar({ title: `¿Eliminar la factura ${factura.codigo}?`, message: 'Sus remisiones vuelven a Pendientes.', confirmLabel: 'Eliminar', danger: true }))) return
+    if (!(await confirmar({ title: `¿Eliminar la factura ${factura.codigo}?`, message: 'Sus remisiones u OPs vuelven a Pendientes.', confirmLabel: 'Eliminar', danger: true }))) return
     setGuardando(true)
     try {
       await deleteFactura(factura.id)
@@ -233,7 +260,7 @@ export default function FacturaDetalle() {
       <div style={{ maxWidth: 920, margin: '0 auto', padding: 'clamp(12px, 4vw, 28px) clamp(12px, 4vw, 24px)' }}>
         {factura.estado === 'cancelada' && (
           <div className="note" style={{ marginBottom: 16 }}>
-            <Icon.Info /> Esta factura está cancelada. Conserva su registro y sus remisiones volvieron a Pendientes.
+            <Icon.Info /> Esta factura está cancelada. Conserva su registro y sus remisiones u OPs volvieron a Pendientes.
           </div>
         )}
         {error && (
@@ -264,7 +291,7 @@ export default function FacturaDetalle() {
               </div>
               {Number(form.total) !== sumaRemisiones && (
                 <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 4 }}>
-                  Valor remisionado: {money(sumaRemisiones)}
+                  Valor a facturar: {money(sumaRemisiones)}
                 </div>
               )}
             </label>
@@ -324,10 +351,21 @@ export default function FacturaDetalle() {
           </div>
         </div>
 
+        {ordenes.length > 0 && (
+          <>
+            <div style={{ fontWeight: 700, fontSize: 15, margin: '24px 0 12px' }}>
+              {ordenes.length === 1 ? 'OP facturada' : `OPs facturadas (${ordenes.length})`}
+            </div>
+            {ordenes.map(op => <OrdenFacturada key={op.id} op={op} />)}
+          </>
+        )}
+
         {/* Remisiones facturadas */}
-        <div style={{ fontWeight: 700, fontSize: 15, margin: '24px 0 12px' }}>
-          {factura.remisiones.length === 1 ? 'Remisión facturada' : `Remisiones facturadas (${factura.remisiones.length})`}
-        </div>
+        {factura.remisiones.length > 0 && (
+          <div style={{ fontWeight: 700, fontSize: 15, margin: '24px 0 12px' }}>
+            {factura.remisiones.length === 1 ? 'Remisión facturada' : `Remisiones facturadas (${factura.remisiones.length})`}
+          </div>
+        )}
         {factura.remisiones.map(rem => (
           <RemisionFacturada key={rem.id} rem={rem} onPdf={bajarPdf} generando={pdfId === rem.id} />
         ))}
