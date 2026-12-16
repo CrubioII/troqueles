@@ -81,7 +81,7 @@ PROCESO_EXTRAS_DINERO = frozenset({
     "tiroChargeMode", "retiroChargeMode",
     "tiroValorBase", "retiroValorBase",
     "costoTiro", "costoRetiro",
-    "tiroPrecioM2", "retiroPrecioM2",
+    "tiroPrecioM2", "retiroPrecioM2", "tiroCobro", "retiroCobro",
     # Impresión: precio de cada color ({id: precio}) y de las planchas
     "tiroColoresPrecios", "retiroColoresPrecios", "planchasPrecio",
     # Cobros adicionales dentro de un proceso (valor unitario / valor)

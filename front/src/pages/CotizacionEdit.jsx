@@ -163,7 +163,7 @@ export default function CotizacionEdit() {
         })
         clienteId = newCliente.id
         set({ cliente: newCliente.nombre, clienteId: newCliente.id,
-          clienteEmail: newCliente.email || '', clienteTelefono: newCliente.telefono || '', clienteNit: newCliente.nit || '' })
+          clienteEmail: d.clienteEmail || newCliente.email || '', clienteTelefono: d.clienteTelefono || newCliente.telefono || '', clienteNit: d.clienteNit || newCliente.nit || '' })
       } else {
         await updateCliente(clienteId, {
           email: d.clienteEmail || '',

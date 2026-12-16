@@ -30,14 +30,18 @@ export async function crearClienteConGuard(data) {
     const exact = exactClientMatch(data.nombre, candidatos)
     if (exact) return getCliente(exact.id)
     const lista = candidatos.map(c => `  • ${c.nombre}`).join('\n')
-    const seguir = await confirmar({
+    const unico = candidatos.length === 1
+    const eleccion = await confirmar({
       title: 'Ya existe un cliente con un nombre casi igual',
-      message: `${lista}\n\nSi es el mismo, cancela y elígelo de la lista de sugerencias del campo Cliente.\n\n` +
-        `¿Crear «${data.nombre}» como un cliente aparte de todos modos?`,
+      message: `${lista}\n\n` +
+        (unico ? `Si es el mismo, usa «${candidatos[0].nombre}».` : 'Si es uno de estos, elígelo aquí mismo.') +
+        `\n\n¿O crear «${data.nombre}» como un cliente aparte?`,
       confirmLabel: 'Crear cliente aparte',
+      options: candidatos.map(c => ({ label: `Usar «${c.nombre}»`, value: { usar: c.id } })),
     })
-    if (!seguir) {
-      throw new Error('Elige el cliente existente en la lista de sugerencias del campo Cliente.')
+    if (eleccion?.usar) return getCliente(eleccion.usar)
+    if (eleccion !== true) {
+      throw new Error('Elige el cliente existente o confirma crear uno aparte.')
     }
     return createCliente({ ...data, confirmar_nuevo: true })
   }

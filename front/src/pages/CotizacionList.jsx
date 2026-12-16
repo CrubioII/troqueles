@@ -4,7 +4,9 @@ import { Icon } from '../components/Icons'
 import { fmtNum, STATUS_DEFS } from '../components/core'
 import { getCotizaciones, deleteCotizacion, cambiarEstado } from '../api'
 import { useAuth } from '../context/AuthContext'
-import { puedeCotizar } from '../lib/accesoProduccion'
+import { puedeCotizar, puedeRemisionesGenerales } from '../lib/accesoProduccion'
+import { crearOpDesdeCotizacionId } from '../lib/crearOpCotizacion'
+import { confirmar } from '../context/ConfirmContext'
 import { useSyncPolling } from '../lib/useSyncPolling'
 import SeguimientoProduccion from '../components/SeguimientoProduccion'
 
@@ -30,6 +32,40 @@ function StatusBadge({ estado }) {
 // estados para elegir directo (sin recorrer un ciclo). "Convertida" no se
 // toca: esa COT ya es una OP. El menú usa position: fixed para no quedar
 // recortado por el scroll de la tabla.
+function CrearOpButton({ cot, onCreada }) {
+  const [creando, setCreando] = useState(false)
+  const [error, setError] = useState('')
+  const crear = async (e) => {
+    e.stopPropagation()
+    if (creando) return
+    const ok = await confirmar({
+      title: `¿Crear la OP de ${cot.numero || 'esta cotización'}?`,
+      message: 'La cotización quedará convertida a orden de producción y ya no se podrá editar.',
+      confirmLabel: 'Crear OP',
+    })
+    if (!ok) return
+    setCreando(true)
+    setError('')
+    try {
+      const op = await crearOpDesdeCotizacionId(cot.id)
+      onCreada(cot.id, op)
+    } catch (err) {
+      setError(err.message || 'No se pudo crear la OP.')
+    } finally {
+      setCreando(false)
+    }
+  }
+  return (
+    <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+      <button type="button" className="btn accent" style={{ fontSize: 11, padding: '4px 10px', whiteSpace: 'nowrap' }}
+        disabled={creando} onClick={crear} title="Convertir en orden de producción">
+        {creando ? 'Creando…' : '+ Crear OP'}
+      </button>
+      {error && <span style={{ fontSize: 10.5, color: 'var(--danger, #c0392b)', marginTop: 3, maxWidth: 180, whiteSpace: 'normal' }}>{error}</span>}
+    </span>
+  )
+}
+
 const ESTADOS_ELEGIBLES = STATUS_DEFS.filter(s => s.id !== 'convertida')
 
 function EstadoEditable({ cot, onCambiar }) {
@@ -410,6 +446,12 @@ export default function CotizacionList() {
                       </td>
                       <td style={{ padding: '12px 8px', whiteSpace: 'nowrap', width: 1 }}>
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>
+                          {puedeEditar && cot.estado === 'aprobada' && (
+                            <CrearOpButton cot={cot} onCreada={(cid, op) => {
+                              setCotizaciones(prev => prev.map(c => (c.id === cid ? { ...c, estado: 'convertida', orden_id: op.id } : c)))
+                              if (puedeRemisionesGenerales(user)) navigate(`/ordenes/${op.id}`)
+                            }} />
+                          )}
                           <div style={{ width: 34, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
                             {puedeEditar && cot.estado !== 'convertida' && (
                               confirmDelete === cot.id ? (

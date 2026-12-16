@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Preguntas de confirmación dentro del propio sistema — nunca window.confirm
 // del navegador. `confirmar({...})` devuelve una promesa que resuelve true
-// (aceptó) o false (canceló / Escape / clic fuera). Se puede llamar desde
+// (aceptó) o false (canceló / Escape / clic fuera). Con `options: [{ label, value }]`
+// se dibujan botones extra; elegir uno resuelve la promesa con su `value`. Se puede llamar desde
 // cualquier parte (componentes o funciones sueltas como lib/clienteDedup.js):
 // el <ConfirmProvider> montado en App.jsx es quien dibuja el diálogo.
 //
@@ -22,6 +23,7 @@ function ConfirmDialog({ opts, onClose }) {
     confirmLabel = 'Aceptar',
     cancelLabel = 'Cancelar',
     danger = false,
+    options = [],
   } = opts
   const aceptarRef = useRef(null)
 
@@ -51,6 +53,9 @@ function ConfirmDialog({ opts, onClose }) {
         )}
         <div className="cot-modal-actions">
           <button className="btn ghost" onClick={() => onClose(false)}>{cancelLabel}</button>
+          {options.map((opt, i) => (
+            <button key={i} className="btn" onClick={() => onClose(opt.value)}>{opt.label}</button>
+          ))}
           <button
             ref={aceptarRef}
             className="btn primary"

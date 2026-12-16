@@ -28,6 +28,27 @@ export function applyChargeMode(mode, rate, cantidadProduccion) {
   }
 }
 
+// ── Laminado: cómo se cobra cada lado ─────────────────────────────────────
+// `${lado}Cobro`: 'm2' (precio $/m² × área × pliegos) o 'normal' (un valor fijo
+// o una tarifa por unidad/centenar/millar). Cotizaciones viejas no lo traen: se
+// deduce del modo de cobro (cualquier modo ≠ fijo era el cobro "normal").
+export function laminadoCobro(p, lado) {
+  const v = p?.[`${lado}Cobro`]
+  if (v === 'm2' || v === 'normal') return v
+  const modo = p?.[`${lado}ChargeMode`]
+  return modo && modo !== 'fijo' ? 'normal' : 'm2'
+}
+
+// Costo de un lado del laminado. `cm` es no-null solo para tarifas por
+// cantidad (cobro directo); m² y valor fijo van como costo.
+export function laminadoLado(p, lado, { areaM2, pliegos, cantidadProduccion }) {
+  if (laminadoCobro(p, lado) === 'm2') {
+    return { cm: null, costo: Math.round(areaM2 * pliegos * (p?.[`${lado}PrecioM2`] || 0)) }
+  }
+  const cm = applyChargeMode(p?.[`${lado}ChargeMode`], p?.[`${lado}ValorBase`], cantidadProduccion)
+  return { cm, costo: cm ? cm.costo : Math.round(p?.[`${lado}ValorBase`] || 0) }
+}
+
 // ── Impresión por colores ──────────────────────────────────────────────────
 // Cada lado (tiro / retiro) se cobra así:
 //   · Full color (CMYK): un solo valor por las cuatro tintas (con modo de cobro).
@@ -432,12 +453,9 @@ export function computeCalc(d, procesos) {
 
   const lamP = procesos.laminado || {}
   const areaM2 = w * h / 10000
-  const laminadoTiroAuto = Math.round(areaM2 * pliegosNecesarios * (lamP.tiroPrecioM2 || 0))
-  const laminadoRetiroAuto = Math.round(areaM2 * pliegosNecesarios * (lamP.retiroPrecioM2 || 0))
-  const lamTiroCm = applyChargeMode(lamP.tiroChargeMode, lamP.tiroValorBase, cantidadProduccion)
-  const lamRetiroCm = applyChargeMode(lamP.retiroChargeMode, lamP.retiroValorBase, cantidadProduccion)
-  const laminadoTiro = lamTiroCm ? lamTiroCm.costo : laminadoTiroAuto
-  const laminadoRetiro = lamRetiroCm ? lamRetiroCm.costo : laminadoRetiroAuto
+  const lamCtx = { areaM2, pliegos: pliegosNecesarios, cantidadProduccion }
+  const { cm: lamTiroCm, costo: laminadoTiro } = laminadoLado(lamP, 'tiro', lamCtx)
+  const { cm: lamRetiroCm, costo: laminadoRetiro } = laminadoLado(lamP, 'retiro', lamCtx)
   // Procesos por unidad (cajas, cliset): cantidad × precio unitario.
   const porUnidad = (id) => Math.round((procesos[id]?.cantidad || 0) * (procesos[id]?.precioUnit || 0))
   const autoValues = { laminado: { tiro: laminadoTiro, retiro: laminadoRetiro }, cajas: porUnidad('cajas'), cliset: porUnidad('cliset') }
@@ -581,6 +599,13 @@ export function computeCalcConTarifas(d, procesos, tarifas = {}) {
   for (const [id, p] of Object.entries(procesos)) {
     const q = { ...p }
     if (tarifas[id] != null && q.chargeMode && q.chargeMode !== 'fijo') q.valorBase = tarifas[id]
+    if (id === 'laminado') {
+      for (const lado of ['tiro', 'retiro']) {
+        if (tarifas[`${id}-${lado}`] != null && laminadoCobro(q, lado) === 'normal' && q[`${lado}ChargeMode`] && q[`${lado}ChargeMode`] !== 'fijo') q[`${lado}ValorBase`] = tarifas[`${id}-${lado}`]
+      }
+      clone[id] = q
+      continue
+    }
     if (tarifas[`${id}-tiro`] != null && q.tiroChargeMode && q.tiroChargeMode !== 'fijo') q.tiroValorBase = tarifas[`${id}-tiro`]
     if (tarifas[`${id}-retiro`] != null && q.retiroChargeMode && q.retiroChargeMode !== 'fijo') q.retiroValorBase = tarifas[`${id}-retiro`]
     clone[id] = q

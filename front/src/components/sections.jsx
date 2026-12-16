@@ -7,7 +7,7 @@ import {
   CONDICIONES_PAGO_OP, TIPOS_FACTURACION, ESTACIONES_CONFIG,
   SheetDiagram, Checkbox, MoneyInput, StatusPicker, NumField, SaveStatus, papelNombre,
 } from './core'
-import { CHARGE_MODES, applyChargeMode, PLANCHA_TAMANOS, COLORES_SUGERIDOS, impresionDesglose, nuevoIdColor, desgloseItems } from '../lib/opQuoteShared'
+import { CHARGE_MODES, applyChargeMode, laminadoCobro, PLANCHA_TAMANOS, COLORES_SUGERIDOS, impresionDesglose, nuevoIdColor, desgloseItems } from '../lib/opQuoteShared'
 import { exactClientMatch } from '../lib/clienteDedup'
 
 // =========================================================
@@ -627,7 +627,7 @@ function ImpresionRow({ pdef, p, onToggle, onUpdate, cantidadProduccion, showMon
   )
 }
 
-function LaminadoSide({ titulo, activo, onToggle, tipoLaminado, onTipo, precioM2, onPrecioM2, costoAuto, tipoMetalizado, onTipoMetalizado, metalizadoOtros, onMetalizadoOtros, chargeMode, onChargeMode, valorBase, onValorBase, cm, showMoney = true }) {
+function LaminadoSide({ titulo, activo, cobro, onCobro, onToggle, tipoLaminado, onTipo, precioM2, onPrecioM2, costoAuto, tipoMetalizado, onTipoMetalizado, metalizadoOtros, onMetalizadoOtros, chargeMode, onChargeMode, valorBase, onValorBase, cm, showMoney = true }) {
   return (
     <div className={'impresion-side' + (activo ? ' active' : ' inactive')}>
       <div className="impresion-side-header" onClick={onToggle}>
@@ -666,20 +666,34 @@ function LaminadoSide({ titulo, activo, onToggle, tipoLaminado, onTipo, precioM2
           {showMoney && (
             <>
               <div className="field">
-                <label className="field-label">Modo de cobro</label>
-                <ChargeModeSelect value={chargeMode} onChange={onChargeMode} />
-              </div>
-              {cm ? (
-                <div className="field">
-                  <label className="field-label">Tarifa <span className="editable-flag"><Icon.Pencil /></span></label>
-                  <MoneyInput value={valorBase} onChange={onValorBase} className="admin-editable" suffix="" />
-                  <ChargeBreakdown cm={cm} />
+                <label className="field-label">Cobrar por</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {[['m2', 'Metro cuadrado'], ['normal', 'Precio normal']].map(([id, label]) => (
+                    <button key={id} type="button"
+                      className={'btn' + (cobro === id ? ' primary' : ' ghost')}
+                      style={{ flex: 1, fontSize: 11, padding: '4px 8px' }}
+                      onClick={() => onCobro(id)}
+                    >{label}</button>
+                  ))}
                 </div>
-              ) : (
+              </div>
+              {cobro === 'm2' ? (
                 <div className="field">
                   <label className="field-label">Precio $/m² <span className="editable-flag"><Icon.Pencil /></span></label>
                   <MoneyInput value={precioM2} onChange={onPrecioM2} className="admin-editable" suffix="" />
                 </div>
+              ) : (
+                <>
+                  <div className="field">
+                    <label className="field-label">Modo de cobro</label>
+                    <ChargeModeSelect value={chargeMode} onChange={onChargeMode} />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">{cm ? 'Tarifa' : 'Valor'} <span className="editable-flag"><Icon.Pencil /></span></label>
+                    <MoneyInput value={valorBase} onChange={onValorBase} className="admin-editable" suffix="" />
+                    <ChargeBreakdown cm={cm} />
+                  </div>
+                </>
               )}
             </>
           )}
@@ -690,8 +704,8 @@ function LaminadoSide({ titulo, activo, onToggle, tipoLaminado, onTipo, precioM2
 }
 
 function LaminadoRow({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion, showMoney = true }) {
-  const tiroCm = applyChargeMode(p.tiroChargeMode, p.tiroValorBase, cantidadProduccion)
-  const retiroCm = applyChargeMode(p.retiroChargeMode, p.retiroValorBase, cantidadProduccion)
+  const tiroCm = laminadoCobro(p, 'tiro') === 'normal' ? applyChargeMode(p.tiroChargeMode, p.tiroValorBase, cantidadProduccion) : null
+  const retiroCm = laminadoCobro(p, 'retiro') === 'normal' ? applyChargeMode(p.retiroChargeMode, p.retiroValorBase, cantidadProduccion) : null
   const active = !!p.active
   const costoTiro = autoVal?.tiro || 0
   const costoRetiro = autoVal?.retiro || 0
@@ -732,6 +746,7 @@ function LaminadoRow({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion,
           <LaminadoSide
             showMoney={showMoney}
             titulo="Tiro"
+            cobro={laminadoCobro(p, 'tiro')} onCobro={(v) => onUpdate({ tiroCobro: v })}
             activo={!!p.tiroActive} onToggle={() => onUpdate({ tiroActive: !p.tiroActive })}
             tipoLaminado={p.tiroTipoLaminado || 'Mate'} onTipo={(v) => onUpdate({ tiroTipoLaminado: v })}
             precioM2={p.tiroPrecioM2 || 0} onPrecioM2={(v) => onUpdate({ tiroPrecioM2: v })}
@@ -745,6 +760,7 @@ function LaminadoRow({ pdef, p, onToggle, onUpdate, autoVal, cantidadProduccion,
           <LaminadoSide
             showMoney={showMoney}
             titulo="Retiro"
+            cobro={laminadoCobro(p, 'retiro')} onCobro={(v) => onUpdate({ retiroCobro: v })}
             activo={!!p.retiroActive} onToggle={() => onUpdate({ retiroActive: !p.retiroActive })}
             tipoLaminado={p.retiroTipoLaminado || 'Mate'} onTipo={(v) => onUpdate({ retiroTipoLaminado: v })}
             precioM2={p.retiroPrecioM2 || 0} onPrecioM2={(v) => onUpdate({ retiroPrecioM2: v })}

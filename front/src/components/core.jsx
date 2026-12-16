@@ -223,7 +223,7 @@ export const PROCESS_GROUPS = [
     id: 'acabados',
     titulo: 'Acabados superficiales',
     procesos: [
-      { id: 'laminado',   nombre: 'Laminado',   desc: 'Costo por m² · Tiro y retiro por separado', defaultCost: 0, customLayout: true, extras: { tiroActive: false, tiroTipoLaminado: 'Mate', tiroPrecioM2: 0, tiroChargeMode: 'fijo', tiroValorBase: 0, retiroActive: false, retiroTipoLaminado: 'Mate', retiroPrecioM2: 0, retiroChargeMode: 'fijo', retiroValorBase: 0 } },
+      { id: 'laminado',   nombre: 'Laminado',   desc: 'Por m² o precio normal · Tiro y retiro por separado', defaultCost: 0, customLayout: true, extras: { tiroActive: false, tiroTipoLaminado: 'Mate', tiroPrecioM2: 0, tiroChargeMode: 'fijo', tiroValorBase: 0, retiroActive: false, retiroTipoLaminado: 'Mate', retiroPrecioM2: 0, retiroChargeMode: 'fijo', retiroValorBase: 0 } },
       { id: 'uvTotal',    nombre: 'UV total',    defaultCost: 0,  desglose: ['mantillas'], extras: { mantillasCantidad: 1, mantillasPrecio: 0 } },
       { id: 'uvParcial',  nombre: 'UV parcial',  defaultCost: 0, desglose: ['mantillas', 'positivo'], extras: { mantillasCantidad: 1, mantillasPrecio: 0, positivoCantidad: 1, positivoPrecio: 0 } },
       { id: 'uvReserva',  nombre: 'UV reserva',  defaultCost: 0, desglose: ['mantillas'], extras: { mantillasCantidad: 1, mantillasPrecio: 0 } },
